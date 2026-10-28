@@ -1,0 +1,23 @@
+{
+  "name": "ai-dev-workbench",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "AI Dev Platform —— 栈无关的 AI 代码开发壳子：任意项目入册自动解析成 kb 知识库，开发变更自动回写",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "aidp": "tsx packages/cli/src/index.ts",
+    "typecheck": "tsc -p packages/core && tsc -p packages/cli && tsc -p packages/server && tsc -p packages/web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "workbench": "pnpm --filter @aidp/server --filter @aidp/web --parallel run dev"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}

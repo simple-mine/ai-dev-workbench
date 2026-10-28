@@ -1,0 +1,106 @@
+export { CORE_VERSION, GENERATOR_ID, GENERATOR_TAG, AREAS } from './model/version.js'
+export type { Area } from './model/version.js'
+
+export {
+  FactsBundleSchema,
+  UnitOutputSchema,
+  UNIT_OUTPUT_EXAMPLE,
+  collectSources,
+  emptyBundle,
+  mergeUnitOutput,
+} from './model/facts.js'
+export type {
+  ApiMember,
+  CommonMethodFact,
+  ComponentFact,
+  EndpointFact,
+  Evidence,
+  FactsBundle,
+  PageFact,
+  StandardFact,
+  UnitOutput,
+  WiringFact,
+} from './model/facts.js'
+
+export { probeProject } from './probe/index.js'
+export { areaOfDir, ProbeReportSchema } from './probe/report.js'
+export type { AreaContext, ConfigHint, GitInfo, ManifestInfo, ProbeReport } from './probe/report.js'
+export { detectGates } from './probe/gates.js'
+export type { GateItem, GatesReport } from './probe/gates.js'
+export { findManifests } from './probe/manifests.js'
+export { walkFiles, fingerprintFile, toPosix } from './probe/walk.js'
+export {
+  gitAnchorCommit,
+  gitChangedFiles,
+  gitChangedSince,
+  gitGrepFiles,
+  gitHead,
+  gitIsNewer,
+  gitLastTouch,
+  gitSummary,
+  gitUncommittedCount,
+} from './probe/vcs.js'
+export type { ChangeStatus, ChangedFile, GitSummary } from './probe/vcs.js'
+
+export { planUnitsForFiles, planUnitsWithFiles } from './analyze/units.js'
+export type { AnalysisUnit, UnitKind } from './analyze/units.js'
+export { buildUnitPrompt, renderTaskbook, renderWorklist } from './analyze/taskbook.js'
+export type { TaskbookContext, WorklistMeta } from './analyze/taskbook.js'
+export {
+  loadBundle,
+  loadProbe,
+  loadUnitOutputs,
+  saveBundle,
+  saveProbe,
+  saveUnitOutput,
+  unitOutputAbsPath,
+  worklistPath,
+} from './analyze/store.js'
+export type { LoadedUnitOutput } from './analyze/store.js'
+export { createDefaultCaller, extractJson, loadSdkConfig, runSdkUnit } from './analyze/sdk.js'
+export type { ModelCaller, SdkConfig, SdkUnitResult } from './analyze/sdk.js'
+
+export { generateKb } from './kbgen/generate.js'
+export type { GenerateOptions, GenerateReport, ProtectedFile } from './kbgen/generate.js'
+export { planKbEntries } from './kbgen/plan.js'
+export type { PlannedKbEntry } from './kbgen/plan.js'
+export {
+  appendChangelog,
+  KB_DIR,
+  KbManifestEntry,
+  KbManifestSchema,
+  loadManifest,
+  MANIFEST_REL,
+  CHANGELOG_REL,
+  saveManifest,
+} from './kbgen/manifest.js'
+export { parseFrontmatter, isAidpGenerated, buildFrontmatter } from './kbgen/frontmatter.js'
+export {
+  AGENTS_GENERATED_MARK,
+  AGENTS_MANUAL_BEGIN,
+  AGENTS_MANUAL_END,
+  extractAgentsManualBlock,
+  kebab,
+  presentAreas,
+  renderAgentsAppend,
+  renderAgentsMd,
+  renderAreaReadme,
+  renderCommon,
+  renderComponent,
+  renderKbRoot,
+  renderStandards,
+  renderWiring,
+  sanitizeFileName,
+} from './kbgen/render.js'
+export type { AgentsRenderOptions, KbKind } from './kbgen/render.js'
+
+export { checkKbFreshness, isKbArtifact, KB_SIDE_PATHS } from './writeback/check.js'
+export type { CheckResult, CheckStatus } from './writeback/check.js'
+export { deletedSourceFiles, planWriteback } from './writeback/index.js'
+export type { WritebackPlan } from './writeback/index.js'
+
+export { ensureScaffold } from './scaffold/index.js'
+export type { ScaffoldReport } from './scaffold/index.js'
+
+export { scanFleet } from './scan/index.js'
+export type { FleetProject } from './scan/index.js'

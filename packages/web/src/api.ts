@@ -1,0 +1,55 @@
+export interface FleetProject {
+  root: string
+  name: string
+  entries: number
+  curated: number
+  baselineHead: string
+  head: string
+  status: string
+  staleFiles: number
+}
+
+export interface ProbeInfo {
+  areas: string[]
+  languages: { lang: string; files: number; share: number }[]
+  manifests: { ecosystem: string; file: string; name: string }[]
+  git: { isRepo: boolean; branch: string; head: string }
+  fileCount: number
+}
+
+export interface ProjectDetail {
+  root: string
+  probe: ProbeInfo | null
+  manifest: { project: string; updatedAt: string; entries: number; curated: number }
+  check: { status: string; relevant: { status: string; path: string }[]; irrelevantCount: number; anchor: string }
+  kbFiles: { path: string; size: number }[]
+  docsFiles: { path: string; size: number }[]
+  worklists: string[]
+  hasKb: boolean
+}
+
+export async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    headers: { 'content-type': 'application/json' },
+    ...init,
+  })
+  const data = (await res.json()) as T & { error?: string }
+  if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`)
+  return data
+}
+
+export const getRoots = () => api<{ roots: string[] }>('/api/roots')
+export const getFleet = (root: string) => api<{ root: string; fleet: FleetProject[] }>(`/api/fleet?root=${encodeURIComponent(root)}`)
+export const getProject = (path: string) => api<ProjectDetail>(`/api/project?path=${encodeURIComponent(path)}`)
+export const getFile = (path: string) => api<{ path: string; content: string }>(`/api/file?path=${encodeURIComponent(path)}`)
+export const postInit = (path: string) => api<{ ok: boolean; scaffold: Record<string, string> }>('/api/init', { method: 'POST', body: JSON.stringify({ path }) })
+export const postAnalyze = (path: string) =>
+  api<{ ok: boolean; worklistPath: string; units: { id: string; evidenceFiles: number }[]; hint: string }>('/api/analyze', {
+    method: 'POST',
+    body: JSON.stringify({ path }),
+  })
+export const postMerge = (path: string) =>
+  api<{ ok: boolean; valid: number; total: number; written: number; protected: number }>('/api/merge', {
+    method: 'POST',
+    body: JSON.stringify({ path }),
+  })

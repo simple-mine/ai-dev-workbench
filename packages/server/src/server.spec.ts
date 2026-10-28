@@ -1,0 +1,87 @@
+import { execFile } from 'node:child_process'
+import path from 'node:path'
+import { promisify } from 'node:util'
+import { afterAll, describe, expect, it } from 'vitest'
+import { generateKb } from '@aidp/core'
+import { createApp } from './index.js'
+import { copyFixtureToTmp } from './testing.js'
+
+const exec = promisify(execFile)
+
+const projectsRoot = copyFixtureToTmp('pure-backend-go')
+const projectRoot = projectsRoot
+afterAll(() => void projectsRoot)
+
+async function git(root: string, ...args: string[]): Promise<void> {
+  await exec('git', args, { cwd: root })
+}
+
+describe('管理台服务端 API', () => {
+  it('POST /api/init → GET /api/project：编码信息 + 门禁健康', async () => {
+    const app = createApp()
+    await git(projectRoot, 'init', '-b', 'main')
+    await git(projectRoot, 'config', 'user.email', 't@t.local')
+    await git(projectRoot, 'config', 'user.name', 't')
+    await git(projectRoot, 'config', 'core.autocrlf', 'false')
+    await git(projectRoot, 'add', '-A')
+    await git(projectRoot, 'commit', '-m', 'init')
+
+    const initRes = await app.request('/api/init', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: projectRoot }),
+    })
+    expect(initRes.status).toBe(200)
+    const init = (await initRes.json()) as { scaffold: { checkScript: string } }
+    expect(init.scaffold.checkScript).toBe('written')
+
+    const res = await app.request(`/api/project?path=${encodeURIComponent(projectRoot)}`)
+    expect(res.status).toBe(200)
+    const data = (await res.json()) as {
+      probe: { languages: { lang: string }[]; git: { isRepo: boolean } } | null
+      check: { status: string }
+      docsFiles: { path: string }[]
+    }
+    expect(data.probe?.languages.map((l) => l.lang)).toContain('go')
+    expect(data.probe?.git.isRepo).toBe(true)
+    expect(data.check.status).toBe('no-kb')
+    expect(data.docsFiles.map((f) => f.path)).toContain('design/index.md')
+  })
+
+  it('生成 kb → GET /api/fleet + /api/file', async () => {
+    const app = createApp()
+    generateKb(projectRoot, 'budget-notify', {
+      schemaVersion: 1,
+      project: 'budget-notify',
+      generatedAt: new Date().toISOString(),
+      components: [],
+      commonMethods: [],
+      wirings: [],
+      standards: [],
+      pages: [],
+    }, null)
+
+    const fleetRes = await app.request(`/api/fleet?root=${encodeURIComponent(path.dirname(projectRoot))}`)
+    const fleet = (await fleetRes.json()) as { fleet: { name: string; status: string }[] }
+    expect(fleet.fleet.some((p) => p.name && p.status)).toBe(true)
+
+    const fileRes = await app.request(`/api/file?path=${encodeURIComponent(path.join(projectRoot, 'kb', 'README.md'))}`)
+    expect(fileRes.status).toBe(200)
+    const file = (await fileRes.json()) as { content: string }
+    expect(file.content).toContain('知识库')
+  })
+
+  it('POST /api/analyze：生成工作单与单元清单', async () => {
+    const app = createApp()
+    const res = await app.request('/api/analyze', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: projectRoot }),
+    })
+    expect(res.status).toBe(200)
+    const data = (await res.json()) as { ok: boolean; worklistPath: string; units: { id: string }[] }
+    expect(data.ok).toBe(true)
+    expect(data.units.length).toBeGreaterThan(0)
+    expect(data.worklistPath).toContain('worklists')
+  })
+})

@@ -1,0 +1,20 @@
+{
+  "name": "@aidp/core",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "AI Dev Platform 核心：项目注册、栈无关探测、AI 解析编排、kb 生成与回写",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "^2.0.0",
+    "ai": "^5.0.0",
+    "zod": "3.25.76"
+  }
+}

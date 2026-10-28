@@ -1,0 +1,18 @@
+{
+  "name": "@aidp/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "aidp 命令行：项目入册、解析、kb 生成与回写",
+  "bin": {
+    "aidp": "./bin/aidp.mjs"
+  },
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@aidp/core": "workspace:*",
+    "commander": "^13.0.0",
+    "tsx": "^4.19.0"
+  }
+}

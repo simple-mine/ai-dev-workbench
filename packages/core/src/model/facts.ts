@@ -1,0 +1,242 @@
+import { z } from 'zod'
+import type { Area } from './version.js'
+
+const areaEnum = z.enum(['fe', 'be', 'code'])
+
+export const Evidence = z.object({
+  /** 相对项目根路径 */
+  file: z.string(),
+  /** 行号，如 "12-40" */
+  lines: z.string().optional(),
+  note: z.string().optional(),
+})
+
+export const ApiMember = z.object({
+  name: z.string(),
+  /** prop | method | emit | export | slot 等 */
+  kind: z.string().optional(),
+  signature: z.string().optional(),
+  required: z.boolean().optional(),
+  defaultValue: z.string().optional(),
+  description: z.string().optional(),
+})
+
+export const ComponentFact = z.object({
+  id: z.string(),
+  name: z.string(),
+  area: areaEnum,
+  kind: z.string().default('ui-component'),
+  description: z.string().default(''),
+  sourcePaths: z.array(z.string()).default([]),
+  apiSurface: z.array(ApiMember).default([]),
+  usageNotes: z.array(z.string()).default([]),
+  evidence: z.array(Evidence).default([]),
+})
+
+export const CommonMethodFact = z.object({
+  id: z.string(),
+  name: z.string(),
+  signature: z.string().default(''),
+  declaredIn: z.string(),
+  area: areaEnum.default('code'),
+  purpose: z.string().default(''),
+  evidence: z.array(Evidence).default([]),
+})
+
+export const EndpointFact = z.object({
+  path: z.string(),
+  method: z.string().default(''),
+  name: z.string().default(''),
+  purpose: z.string().default(''),
+  callerPath: z.string().default(''),
+})
+
+export const WiringFact = z.object({
+  id: z.string(),
+  /** 服务短名，如 sms / notify / master-data */
+  service: z.string(),
+  area: areaEnum,
+  /** http | rpc | mq | db | sdk */
+  protocol: z.string().default('http'),
+  baseUrl: z.string().default(''),
+  envKeys: z.array(z.string()).default([]),
+  auth: z.string().default(''),
+  notes: z.array(z.string()).default([]),
+  clientPaths: z.array(z.string()).default([]),
+  endpoints: z.array(EndpointFact).default([]),
+  evidence: z.array(Evidence).default([]),
+})
+
+export const StandardFact = z.object({
+  id: z.string(),
+  /** naming | layering | error-handling | api-envelope | paging | auth | testing | style | other */
+  category: z.string(),
+  rule: z.string(),
+  area: areaEnum.default('code'),
+  evidence: z.array(Evidence).default([]),
+})
+
+export const PageFact = z.object({
+  id: z.string(),
+  name: z.string(),
+  route: z.string().default(''),
+  area: areaEnum.default('fe'),
+  sourcePaths: z.array(z.string()).default([]),
+  componentsUsed: z.array(z.string()).default([]),
+  description: z.string().default(''),
+})
+
+export const UnitOutputSchema = z.object({
+  components: z.array(ComponentFact).optional(),
+  commonMethods: z.array(CommonMethodFact).optional(),
+  wirings: z.array(WiringFact).optional(),
+  standards: z.array(StandardFact).optional(),
+  pages: z.array(PageFact).optional(),
+})
+
+export const FactsBundleSchema = z.object({
+  schemaVersion: z.literal(1),
+  project: z.string(),
+  generatedAt: z.string(),
+  components: z.array(ComponentFact).default([]),
+  commonMethods: z.array(CommonMethodFact).default([]),
+  wirings: z.array(WiringFact).default([]),
+  standards: z.array(StandardFact).default([]),
+  pages: z.array(PageFact).default([]),
+})
+
+export type Evidence = z.infer<typeof Evidence>
+export type ApiMember = z.infer<typeof ApiMember>
+export type ComponentFact = z.infer<typeof ComponentFact>
+export type CommonMethodFact = z.infer<typeof CommonMethodFact>
+export type EndpointFact = z.infer<typeof EndpointFact>
+export type WiringFact = z.infer<typeof WiringFact>
+export type StandardFact = z.infer<typeof StandardFact>
+export type PageFact = z.infer<typeof PageFact>
+export type UnitOutput = z.infer<typeof UnitOutputSchema>
+export type FactsBundle = z.infer<typeof FactsBundleSchema>
+export type { Area }
+
+export function emptyBundle(project: string): FactsBundle {
+  return {
+    schemaVersion: 1,
+    project,
+    generatedAt: new Date().toISOString(),
+    components: [],
+    commonMethods: [],
+    wirings: [],
+    standards: [],
+    pages: [],
+  }
+}
+
+/** 单元产出合并进 bundle（按 id upsert；sources 全量命中的既有事实会被移除） */
+export function mergeUnitOutput(bundle: FactsBundle, output: UnitOutput, deletedSources: string[] = []): FactsBundle {
+  const deleted = new Set(deletedSources)
+  const prune = <T extends { id: string }>(list: T[]): T[] =>
+    list.filter((item) => {
+      const sources = collectSources(item as unknown as Parameters<typeof collectSources>[0])
+      if (sources.length === 0) return true
+      return !sources.every((s) => deleted.has(s))
+    })
+  const upsert = <T extends { id: string }>(list: T[], incoming: T[] | undefined): T[] => {
+    if (!incoming || incoming.length === 0) return list
+    const byId = new Map(list.map((item) => [item.id, item]))
+    for (const item of incoming) byId.set(item.id, item)
+    return [...byId.values()]
+  }
+  return {
+    ...bundle,
+    generatedAt: new Date().toISOString(),
+    components: prune(upsert(bundle.components, output.components)),
+    commonMethods: prune(upsert(bundle.commonMethods, output.commonMethods)),
+    wirings: prune(upsert(bundle.wirings, output.wirings)),
+    standards: prune(upsert(bundle.standards, output.standards)),
+    pages: prune(upsert(bundle.pages, output.pages)),
+  }
+}
+
+/** 事实条目引用的源文件（用于删除判定与 kb 指纹） */
+export function collectSources(
+  fact:
+    | { sourcePaths?: string[]; clientPaths?: string[]; declaredIn?: string; evidence?: Evidence[] }
+    | ComponentFact
+    | CommonMethodFact
+    | WiringFact
+    | StandardFact
+    | PageFact,
+): string[] {
+  const out = new Set<string>()
+  const f = fact as { sourcePaths?: string[]; clientPaths?: string[]; declaredIn?: string; evidence?: Evidence[] }
+  for (const p of f.sourcePaths ?? []) out.add(p)
+  for (const p of f.clientPaths ?? []) out.add(p)
+  if (f.declaredIn) out.add(f.declaredIn)
+  for (const e of f.evidence ?? []) if (e.file) out.add(e.file)
+  return [...out]
+}
+
+export const UNIT_OUTPUT_EXAMPLE: Record<string, unknown> = {
+  components: [
+    {
+      id: 'comp-user-table',
+      name: 'UserTable',
+      area: 'fe',
+      kind: 'ui-component',
+      description: '用户清单表格，标准列表页装配件之一',
+      sourcePaths: ['fe/src/components/UserTable.vue'],
+      apiSurface: [
+        { name: 'rows', kind: 'prop', type: 'UserRow[]', required: true, description: '数据行' },
+        { name: 'freeze', kind: 'emit', signature: "(id: string) => void" },
+      ],
+      usageNotes: ['装配公式：SearchBar + UserTable + 分页'],
+      evidence: [{ file: 'fe/src/components/UserTable.vue', lines: '5-30', note: 'defineProps/defineEmits' }],
+    },
+  ],
+  commonMethods: [
+    {
+      id: 'cm-format-money',
+      name: 'formatMoney',
+      signature: 'function formatMoney(cents: number): string',
+      declaredIn: 'fe/src/common/format.ts',
+      area: 'fe',
+      purpose: '分转元并千分位，全站金额展示唯一入口',
+      evidence: [{ file: 'fe/src/common/format.ts', lines: '3-6' }],
+    },
+  ],
+  wirings: [
+    {
+      id: 'wiring-sms',
+      service: 'sms',
+      area: 'be',
+      protocol: 'http',
+      baseUrl: 'SMS_BASE_URL',
+      envKeys: ['SMS_BASE_URL', 'SMS_APP_KEY', 'SMS_APP_SECRET'],
+      auth: 'HMAC-SHA256(x-signature, appKey+timestamp)，x-timestamp 秒级',
+      clientPaths: ['internal/client/sms.go'],
+      endpoints: [
+        { path: '/api/v2/sms/send', method: 'POST', name: '发送短信', callerPath: 'internal/client/sms.go' },
+      ],
+      evidence: [{ file: 'internal/client/sms.go', lines: '15-40', note: '签名构造' }],
+    },
+  ],
+  standards: [
+    {
+      id: 'std-envelope',
+      category: 'api-envelope',
+      rule: '所有 HTTP 接口必须返回统一信封 { code, message, data }',
+      area: 'be',
+      evidence: [{ file: 'internal/common/response.go', lines: '8-14' }],
+    },
+  ],
+  pages: [
+    {
+      id: 'page-user-list',
+      name: 'UserListPage',
+      route: '/users',
+      area: 'fe',
+      sourcePaths: ['fe/src/pages/UserListPage.vue'],
+      componentsUsed: ['SearchBar', 'UserTable'],
+      description: '用户列表页：搜索 + 表格 + 分页',
+    },
+  ],
+}

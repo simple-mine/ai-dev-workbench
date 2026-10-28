@@ -1,0 +1,26 @@
+{
+  "name": "@aidp/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AIDP 管理台前端（管理员用）：项目初始化、舰队巡检、知识库/设计文档浏览",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@ant-design/icons": "^6.3.4",
+    "antd": "^5.22.0",
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0",
+    "react-markdown": "^9.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "typescript": "^5.7.0",
+    "vite": "^5.4.0"
+  }
+}

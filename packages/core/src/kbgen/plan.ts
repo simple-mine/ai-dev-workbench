@@ -1,0 +1,71 @@
+import { collectSources, type FactsBundle } from '../model/facts.js'
+import type { ProbeReport } from '../probe/report.js'
+import type { KbKind } from './render.js'
+import { kebab, presentAreas, sanitizeFileName } from './render.js'
+
+export interface PlannedKbEntry {
+  entryId: string
+  /** 相对项目根 */
+  relPath: string
+  kind: KbKind
+  /** 影响本条目的源文件（指纹用）；空 = 索引类，每次刷新 */
+  sources: string[]
+  /** 对应事实 id（component/wiring） */
+  factId?: string
+}
+
+/** 由事实包规划 kb 文件树（写哪些文件、各自受哪些源文件影响） */
+export function planKbEntries(project: string, bundle: FactsBundle, probe: ProbeReport | null): PlannedKbEntry[] {
+  const entries: PlannedKbEntry[] = []
+  const usedPaths = new Set<string>()
+
+  const uniquePath = (p: string): string => {
+    if (!usedPaths.has(p)) {
+      usedPaths.add(p)
+      return p
+    }
+    let i = 2
+    while (usedPaths.has(`${p}-${i}`)) i += 1
+    const final = `${p}-${i}`
+    usedPaths.add(final)
+    return final
+  }
+
+  entries.push({ entryId: 'kb-root', relPath: uniquePath('kb/README.md'), kind: 'kb-root', sources: [] })
+
+  if (bundle.standards.length > 0) {
+    const sources = [...new Set(bundle.standards.flatMap((s) => collectSources(s)))].slice(0, 80)
+    entries.push({ entryId: 'standards', relPath: uniquePath('kb/standards.md'), kind: 'standards', sources })
+  }
+
+  const areas = presentAreas(bundle, probe)
+  for (const area of areas) {
+    const comps = bundle.components.filter((c) => c.area === area)
+    const commons = bundle.commonMethods.filter((c) => c.area === area)
+    const wirings = bundle.wirings.filter((w) => w.area === area)
+    const pages = bundle.pages.filter((p) => p.area === area)
+
+    if (comps.length + commons.length + wirings.length + pages.length > 0) {
+      entries.push({
+        entryId: `area-${area}`,
+        relPath: uniquePath(`kb/${area}/README.md`),
+        kind: 'area-readme',
+        sources: [],
+      })
+    }
+    if (commons.length > 0) {
+      const sources = [...new Set(commons.flatMap((c) => collectSources(c)))].slice(0, 80)
+      entries.push({ entryId: `common-${area}`, relPath: uniquePath(`kb/${area}/common.md`), kind: 'common', sources })
+    }
+    for (const c of comps) {
+      const rel = uniquePath(`kb/${area}/components/${sanitizeFileName(c.name, c.id)}.md`)
+      entries.push({ entryId: `component-${c.id}`, relPath: rel, kind: 'component', sources: collectSources(c), factId: c.id })
+    }
+    for (const w of wirings) {
+      const rel = uniquePath(`kb/${area}/apis/${kebab(w.service) || w.id}/README.md`)
+      entries.push({ entryId: `wiring-${w.id}`, relPath: rel, kind: 'wiring', sources: collectSources(w), factId: w.id })
+    }
+  }
+
+  return entries
+}

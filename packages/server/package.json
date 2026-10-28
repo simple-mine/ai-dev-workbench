@@ -1,0 +1,16 @@
+{
+  "name": "@aidp/server",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "AIDP 管理台服务端（管理员用）：项目初始化/舰队巡检/知识库与文档浏览",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@aidp/core": "workspace:*",
+    "@hono/node-server": "^1.13.0",
+    "hono": "^4.6.0"
+  }
+}

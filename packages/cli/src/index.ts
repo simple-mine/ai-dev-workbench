@@ -1,0 +1,495 @@
+import { existsSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { Command } from 'commander'
+import {
+  appendChangelog,
+  gitAnchorCommit,
+  KB_SIDE_PATHS,
+  checkKbFreshness,
+  createDefaultCaller,
+  ensureScaffold,
+  generateKb,
+  gitHead,
+  loadBundle,
+  loadManifest,
+  loadProbe,
+  loadSdkConfig,
+  loadUnitOutputs,
+  mergeUnitOutput,
+  planUnitsForFiles,
+  planUnitsWithFiles,
+  planWriteback,
+  probeProject,
+  renderWorklist,
+  runSdkUnit,
+  saveBundle,
+  saveProbe,
+  saveUnitOutput,
+  scanFleet,
+  unitOutputAbsPath,
+  walkFiles,
+  worklistPath,
+  deletedSourceFiles,
+  type FactsBundle,
+  type ProbeReport,
+  type UnitOutput,
+} from '@aidp/core'
+import { loadEnv, platformRoot } from './env.js'
+
+const program = new Command()
+program.name('aidp').description('AIDP —— 栈无关 AI 代码开发壳子（项目自持：kb 与基线随项目 git 走）').version('0.2.0')
+
+function die(msg: string): never {
+  console.error(`✗ ${msg}`)
+  process.exit(1)
+}
+
+/** 实际调用目录：pnpm --dir/npm run 会把脚本 cwd 切走，INIT_CWD 才是用户敲命令的位置 */
+function invocationCwd(): string {
+  return process.env.INIT_CWD?.trim() || process.cwd()
+}
+
+/** 项目根解析：--path 显式指定（相对路径基于调用目录），否则从调用目录向上找 .aidp/ 或 kb/.manifest.json 标记 */
+function resolveProjectRoot(explicit?: string): string {
+  const base = invocationCwd()
+  if (explicit) {
+    const abs = path.isAbsolute(explicit) ? explicit : path.resolve(base, explicit)
+    if (!existsSync(abs)) die(`路径不存在：${abs}`)
+    return abs
+  }
+  let dir = base
+  for (let i = 0; i < 8; i += 1) {
+    if (existsSync(path.join(dir, '.aidp')) || existsSync(path.join(dir, 'kb', '.manifest.json'))) return dir
+    const parent = path.dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return base
+}
+
+function projectNameOf(root: string, override?: string): string {
+  if (override) return override
+  const base = path.basename(root).toLowerCase()
+  return base.replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'project'
+}
+
+/* --------------------------------- init --------------------------------- */
+
+interface InitOpts {
+  path?: string
+  name?: string
+}
+
+program
+  .command('init')
+  .description('项目初始化：探测 + 保鲜门禁脚手架（.gitignore/.githooks/CI 模板）')
+  .option('--path <dir>', '项目根（默认 cwd 向上找 .aidp/kb 标记）')
+  .option('--name <name>', '项目名（默认目录名；写入 kb/.manifest.json）')
+  .action(async (opts: InitOpts) => {
+    const root = resolveProjectRoot(opts.path)
+    console.log(`探测 ${root} …`)
+    const probe = await probeProject(root)
+    const name = projectNameOf(root, opts.name)
+    saveProbe(root, probe)
+    const scaffold = ensureScaffold(root)
+    console.log(`✓ 已初始化 ${name}`)
+    console.log(`  区域：${probe.areas.join(' + ')}  文件：${probe.fileCount}  git：${probe.git.isRepo ? `${probe.git.branch}@${probe.git.head.slice(0, 8)}` : '非 git 仓库'}`)
+    console.log(`  语言：${probe.languages.slice(0, 5).map((l) => `${l.lang}(${l.files})`).join(' · ') || '未识别'}`)
+    console.log(`  清单：${probe.manifests.map((m) => `${m.ecosystem}:${m.file}`).join('、') || '无'}`)
+    console.log(`  脚手架：.gitignore ${scaffold.gitignore} · 门禁 ${scaffold.hook}/${scaffold.checkScript} · 文档种子 ${scaffold.docsSeeds.length} 个`)
+    if (probe.git.isRepo) console.log(`  启用提交门禁（一次性）：cd "${root}" && git config core.hooksPath .githooks`)
+    console.log(`  下一步：aidp analyze --path "${root}"`)
+  })
+
+/* -------------------------------- analyze ------------------------------- */
+
+interface AnalyzeOpts {
+  path?: string
+  name?: string
+  engine?: string
+  dryRun?: boolean
+  force?: boolean
+  merge?: boolean
+  maxEvidence?: string
+}
+
+function mergeAndGenerate(
+  rootPath: string,
+  project: string,
+  probe: ProbeReport,
+  baseBundle: FactsBundle,
+  outputs: { unitId: string; output: UnitOutput | null; error?: string }[],
+  opts: {
+    dryRun?: boolean
+    force?: boolean
+    engine: string
+    onlyEntryIds?: Set<string>
+    includeAgents?: boolean
+    changelogTitle: string
+    head: string
+    unitTotal: number
+  },
+): void {
+  let bundle = baseBundle
+  for (const o of outputs) if (o.output) bundle = mergeUnitOutput(bundle, o.output)
+  const bad = outputs.filter((o) => !o.output)
+  if (bad.length > 0) {
+    console.log(`! ${bad.length} 个单元产出无效，已跳过：`)
+    for (const b of bad) console.log(`    ${b.unitId}: ${b.error ?? '空产出'}`)
+  }
+
+  const report = generateKb(rootPath, project, bundle, probe, {
+    dryRun: opts.dryRun,
+    force: opts.force,
+    onlyEntryIds: opts.onlyEntryIds,
+    includeAgents: opts.includeAgents,
+  })
+  console.log(`  kb 生成：写入 ${report.written.length} · 不变 ${report.unchanged.length} · 保护 ${report.protected.length}${opts.dryRun ? '（dry-run，未落盘）' : ''}`)
+  for (const p of report.protected) console.log(`    ! 保护 ${p.path}（${p.reason === 'curated' ? '人工润色过' : '人工文件'}）`)
+
+  if (!opts.dryRun) {
+    saveBundle(rootPath, bundle)
+    appendChangelog(rootPath, {
+      title: opts.changelogTitle,
+      lines: [
+        `引擎 ${opts.engine}；单元 ${outputs.filter((o) => o.output).length}/${opts.unitTotal} 有效`,
+        `kb 写入 ${report.written.length} 篇，保护 ${report.protected.length} 篇`,
+      ].filter((l) => l !== ''),
+    })
+  }
+}
+
+function entryIdsForOutputs(outputs: UnitOutput[]): Set<string> {
+  const ids = new Set<string>()
+  for (const o of outputs) {
+    for (const c of o.components ?? []) ids.add(`component-${c.id}`)
+    for (const w of o.wirings ?? []) ids.add(`wiring-${w.id}`)
+    const areas = new Set([...(o.commonMethods ?? []).map((m) => m.area)])
+    for (const a of areas) ids.add(`common-${a}`)
+    if ((o.standards ?? []).length > 0) ids.add('standards')
+  }
+  return ids
+}
+
+program
+  .command('analyze')
+  .description('解析项目生成 kb（写入项目 kb/ 与 AGENTS.md；基线盖戳进 kb/.manifest.json）')
+  .option('--path <dir>', '项目根')
+  .option('--name <name>', '项目名覆盖')
+  .option('--engine <engine>', 'auto（默认，有 AI 配置走 sdk，否则 agent）| sdk | agent')
+  .option('--dry-run', '只打印计划，不写任何文件')
+  .option('--force', '覆盖人工写的 kb 文件（curated 条目仍不覆盖）')
+  .option('--merge', 'agent 引擎产出台账后合并单元产出并生成 kb')
+  .option('--max-evidence <n>', '每单元取证文件上限', '24')
+  .action(async (opts: AnalyzeOpts) => {
+    loadEnv()
+    const rootPath = resolveProjectRoot(opts.path)
+    const project = projectNameOf(rootPath, opts.name)
+
+    if (opts.merge) {
+      const probe = loadProbe(rootPath)
+      if (!probe) die('无探测缓存，请先完整跑一次 analyze')
+      const files = walkFiles(rootPath)
+      const units = planUnitsWithFiles(probe, files, { maxEvidencePerUnit: Number(opts.maxEvidence) || 24 })
+      const loaded = loadUnitOutputs(rootPath, units.map((u) => u.id))
+      if (loaded.length === 0) die('没有任何单元产出；请先按工作单把单元 JSON 写入 .aidp/units/ 后再 --merge')
+      console.log(`合并单元产出：${loaded.length}/${units.length}`)
+      mergeAndGenerate(rootPath, project, probe, loadBundle(rootPath, project), loaded, {
+        engine: 'agent',
+        changelogTitle: `analyze · ${project}（agent 引擎合并）`,
+        head: probe.git.head,
+        unitTotal: units.length,
+      })
+      console.log(`✓ 完成。kb 已写入 ${path.join(rootPath, 'kb')}；随项目 git 提交。`)
+      return
+    }
+
+    console.log(`探测 ${rootPath} …`)
+    const probe = await probeProject(rootPath)
+    const files = walkFiles(rootPath)
+    const units = planUnitsWithFiles(probe, files, { maxEvidencePerUnit: Number(opts.maxEvidence) || 24 })
+    if (units.length === 0) die('规划不出任何分析单元（空项目？）')
+    console.log(`区域 ${probe.areas.join('+')} · 单元 ${units.length} 个：${units.map((u) => u.id).join(', ')}`)
+
+    const sdkCfg = loadSdkConfig()
+    const engine = opts.engine === 'sdk' || opts.engine === 'agent' ? opts.engine : sdkCfg ? 'sdk' : 'agent'
+
+    if (engine === 'sdk') {
+      if (!sdkCfg) die('未配置 AI（.env: AI_BASE_URL / AI_API_KEY / AI_MODEL），或改用 --engine agent')
+      const call = createDefaultCaller(sdkCfg)
+      const outputs: { unitId: string; output: UnitOutput | null; error?: string }[] = []
+      for (const unit of units) {
+        process.stdout.write(`  sdk ${unit.id} … `)
+        const result = await runSdkUnit(unit, { project, rootPath, unitOutputPath: unitOutputAbsPath(rootPath, unit.id) }, rootPath, call)
+        if (result.ok) {
+          outputs.push({ unitId: unit.id, output: result.output })
+          if (!opts.dryRun) saveUnitOutput(rootPath, unit.id, result.output)
+          console.log('✓')
+        } else {
+          outputs.push({ unitId: unit.id, output: null, error: result.error })
+          console.log(`✗ ${result.error}`)
+        }
+      }
+      mergeAndGenerate(rootPath, project, probe, loadBundle(rootPath, project), outputs, {
+        dryRun: opts.dryRun,
+        force: opts.force,
+        engine: 'sdk',
+        changelogTitle: `analyze · ${project}（sdk 引擎）`,
+        head: probe.git.head,
+        unitTotal: units.length,
+      })
+      if (!opts.dryRun) {
+        saveProbe(rootPath, probe)
+        ensureScaffold(rootPath)
+      }
+      console.log(`✓ 完成。kb 已写入 ${path.join(rootPath, 'kb')}${probe.git.head ? `；锚点 ${probe.git.head.slice(0, 12)}` : ''}`)
+      return
+    }
+
+    // agent 引擎：工作单写进项目 .aidp/worklists/
+    const worklist = renderWorklist(units, {
+      project,
+      rootPath,
+      reason: 'analyze',
+      pendingUnits: units.length,
+      mergeCommand: `pnpm --dir "${platformRoot()}" aidp analyze --merge --path "${rootPath}"`,
+      unitOutputPath: (unitId: string) => unitOutputAbsPath(rootPath, unitId),
+    })
+    if (opts.dryRun) {
+      console.log(`(dry-run) 将生成工作单，含 ${units.length} 个单元任务书`)
+      return
+    }
+    saveProbe(rootPath, probe)
+    ensureScaffold(rootPath)
+    const wl = worklistPath(rootPath, 'analyze')
+    writeFileSync(wl, worklist, 'utf8')
+    console.log(`✓ 工作单已生成：${wl}`)
+    console.log(`  把工作单交给 ZCode 会话执行（读取证文件 → 写 .aidp/units/*.json → 跑合并命令）`)
+    console.log(`  或配置 AI 后用全自动：aidp analyze --path "${rootPath}" --engine sdk`)
+  })
+
+/* ------------------------------- writeback ------------------------------ */
+
+interface WritebackOpts {
+  path?: string
+  since?: string
+  engine?: string
+  dryRun?: boolean
+  force?: boolean
+  merge?: boolean
+}
+
+program
+  .command('writeback')
+  .description('开发后回写：git 变更 → 定向分析 → 受影响 kb 条目再生成 + 变更日志 + 基线推进')
+  .option('--path <dir>', '项目根')
+  .option('--since <ref>', '变更起点（默认 kb/.manifest.json 里的基线 head）')
+  .option('--engine <engine>', 'sdk | agent | auto（默认）')
+  .option('--dry-run', '只打印回写计划')
+  .option('--force', '覆盖人工写的 kb 文件')
+  .option('--merge', 'agent 产出齐后合并并回写')
+  .action(async (opts: WritebackOpts) => {
+    loadEnv()
+    const rootPath = resolveProjectRoot(opts.path)
+    const manifest = loadManifest(rootPath)
+    const project = manifest.project || projectNameOf(rootPath)
+    const probe = loadProbe(rootPath)
+    if (!probe) die('无探测缓存；请先 aidp analyze')
+
+    if (opts.merge) {
+      const since = opts.since ?? (await gitAnchorCommit(rootPath, KB_SIDE_PATHS))
+      if (!since) die('缺少 --since（manifest 里也没有基线）')
+      const plan = await planWriteback(project, rootPath, { since })
+      const units = planUnitsForFiles(probe, plan.changed)
+      const loaded = loadUnitOutputs(rootPath, units.map((u) => u.id))
+      if (loaded.length === 0) die('没有回写单元产出；请先按回写工作单写入 .aidp/units/')
+      const only = new Set<string>([...plan.affectedEntryIds, ...entryIdsForOutputs(loaded.map((l) => l.output ?? {}))])
+      const deleted = deletedSourceFiles(loadBundle(rootPath, project), plan.deleted.map((d) => d.path))
+      let bundle = loadBundle(rootPath, project)
+      for (const l of loaded) if (l.output) bundle = mergeUnitOutput(bundle, l.output, deleted)
+      mergeAndGenerate(rootPath, project, probe, bundle, loaded, {
+        force: opts.force,
+        engine: 'agent',
+        onlyEntryIds: only,
+        includeAgents: false,
+        changelogTitle: `writeback · ${since.slice(0, 12)}..${plan.head.slice(0, 12)}`,
+        head: plan.head,
+        unitTotal: units.length,
+      })
+      console.log(`✓ 回写完成；知识锚点推进到 ${plan.head.slice(0, 12)}`)
+      return
+    }
+
+    const since = opts.since ?? (await gitAnchorCommit(rootPath, KB_SIDE_PATHS))
+    if (!since) die('缺少 --since（manifest 无基线；先 analyze 或显式传 --since <ref>）')
+    const plan = await planWriteback(project, rootPath, { since })
+    if (plan.changed.length === 0) {
+      console.log('✓ 区间内没有代码变更，无需回写')
+      return
+    }
+    console.log(`区间 ${since.slice(0, 12)}..${plan.head.slice(0, 12)}：新增 ${plan.added.length} · 修改 ${plan.modified.length} · 删除 ${plan.deleted.length}`)
+    for (const p of plan.affectedPaths) console.log(`  受影响：${p}`)
+    for (const f of plan.unmappedFiles) console.log(`  未登记（候选新知识）：${f}`)
+    if (plan.uncommitted > 0) console.log(`! 工作区还有 ${plan.uncommitted} 个未提交变更（回写只看已提交区间）`)
+    if (opts.dryRun) return
+
+    const units = planUnitsForFiles(probe, plan.changed)
+    const sdkCfg = loadSdkConfig()
+    const engine = opts.engine === 'sdk' || opts.engine === 'agent' ? opts.engine : sdkCfg ? 'sdk' : 'agent'
+
+    if (engine === 'sdk') {
+      if (!sdkCfg) die('未配置 AI（.env），或改用 --engine agent')
+      const call = createDefaultCaller(sdkCfg)
+      const outputs: { unitId: string; output: UnitOutput | null; error?: string }[] = []
+      for (const unit of units) {
+        process.stdout.write(`  sdk ${unit.id} … `)
+        const result = await runSdkUnit(unit, { project, rootPath, unitOutputPath: unitOutputAbsPath(rootPath, unit.id) }, rootPath, call)
+        if (result.ok) {
+          outputs.push({ unitId: unit.id, output: result.output })
+          saveUnitOutput(rootPath, unit.id, result.output)
+          console.log('✓')
+        } else {
+          outputs.push({ unitId: unit.id, output: null, error: result.error })
+          console.log(`✗ ${result.error}`)
+        }
+      }
+      const only = new Set<string>([...plan.affectedEntryIds, ...entryIdsForOutputs(outputs.map((o) => o.output ?? {}))])
+      const deleted = deletedSourceFiles(loadBundle(rootPath, project), plan.deleted.map((d) => d.path))
+      let bundle = loadBundle(rootPath, project)
+      for (const o of outputs) if (o.output) bundle = mergeUnitOutput(bundle, o.output, deleted)
+      mergeAndGenerate(rootPath, project, probe, bundle, outputs, {
+        force: opts.force,
+        engine: 'sdk',
+        onlyEntryIds: only,
+        includeAgents: false,
+        changelogTitle: `writeback · ${since.slice(0, 12)}..${plan.head.slice(0, 12)}`,
+        head: plan.head,
+        unitTotal: units.length,
+      })
+      console.log(`✓ 回写完成；知识锚点推进到 ${plan.head.slice(0, 12)}`)
+      return
+    }
+
+    const worklist = renderWorklist(units, {
+      project,
+      rootPath,
+      reason: 'writeback',
+      since: since.slice(0, 12),
+      until: plan.head.slice(0, 12),
+      pendingUnits: units.length,
+      mergeCommand: `pnpm --dir "${platformRoot()}" aidp writeback --merge --path "${rootPath}" --since ${since}`,
+      unitOutputPath: (unitId: string) => unitOutputAbsPath(rootPath, unitId),
+    })
+    const wl = worklistPath(rootPath, 'writeback')
+    writeFileSync(wl, worklist, 'utf8')
+    console.log(`✓ 回写工作单已生成：${wl}`)
+    console.log('  交给 ZCode 会话执行后运行工作单内的合并命令。')
+  })
+
+/* --------------------------------- check -------------------------------- */
+
+interface CheckOpts {
+  path?: string
+  quiet?: boolean
+}
+
+program
+  .command('check')
+  .description('kb 保鲜门禁：知识相关变更未回写 → 非零退出（pre-commit hook / CI 用）')
+  .option('--path <dir>', '项目根')
+  .option('--quiet', '只输出结论（hook 用）')
+  .action(async (opts: CheckOpts) => {
+    const rootPath = resolveProjectRoot(opts.path)
+    const result = await checkKbFreshness(rootPath)
+    const label = result.project
+    if (result.status === 'fresh') {
+      if (!opts.quiet) {
+        const ignored = result.irrelevantCount > 0 ? `（${result.irrelevantCount} 个知识无关变更已豁免）` : ''
+        console.log(`✓ ${label}：kb 与源码同步${ignored}`)
+      }
+      return
+    }
+    if (result.status === 'stale') {
+      if (opts.quiet) console.error(`[aidp] kb 已过期：${result.relevant.length} 个知识相关文件变更未回写`)
+      else {
+        console.error(`✗ ${label}：kb 已过期（自知识锚点 ${result.anchor.slice(0, 12)} 起有知识相关变更，kb 侧无同步）`)
+        for (const c of result.relevant.slice(0, 20)) console.error(`    ${c.status} ${c.path}`)
+        if (result.relevant.length > 20) console.error(`    … 共 ${result.relevant.length} 个`)
+        if (result.irrelevantCount > 0) console.error(`  （另有 ${result.irrelevantCount} 个知识无关变更已豁免）`)
+        console.error(`  回写：aidp writeback --path "${rootPath}"；本次确属无需沉淀可用 AIDP_CHECK=warn 放行`)
+      }
+      process.exit(1)
+    }
+    // no-kb / no-baseline / not-a-repo：门禁场景不拦截，说明状态即可
+    if (!opts.quiet) {
+      const tips: Record<string, string> = {
+        'no-kb': '还没有 kb（先 aidp analyze）',
+        'no-anchor': 'kb/docs 侧还没有提交历史（先提交一次 kb）',
+        'not-a-repo': '不是 git 仓库，跳过门禁',
+      }
+      console.log(`- ${label}：${tips[result.status] ?? result.status}`)
+    }
+  })
+
+/* --------------------------------- scan --------------------------------- */
+
+interface ScanOpts {
+  depth?: string
+}
+
+program
+  .command('scan')
+  .description('舰队视图：扫描目录下所有含 kb 的项目并做保鲜检查（无中央注册表）')
+  .argument('<dir>', '扫描根目录')
+  .option('--depth <n>', '最大下钻深度', '3')
+  .action(async (dir: string, opts: ScanOpts) => {
+    const root = path.resolve(dir)
+    if (!existsSync(root)) die(`路径不存在：${root}`)
+    const fleet = await scanFleet(root, { maxDepth: Number(opts.depth) || 3 })
+    if (fleet.length === 0) {
+      console.log(`（${root} 下没有含 kb/.manifest.json 的项目）`)
+      return
+    }
+    const statusMark: Record<string, string> = {
+      fresh: '✓',
+      stale: '✗',
+      'no-kb': '-',
+      'no-anchor': '-',
+      'not-a-repo': '-',
+      error: '!',
+    }
+    for (const p of fleet) {
+      const mark = statusMark[p.status] ?? '?'
+      const stale = p.status === 'stale' ? ` · ${p.staleFiles} 个文件未回写` : ''
+      console.log(`${mark} ${p.name}  [${p.entries} 条 · curated ${p.curated} · 基线 ${p.baselineHead.slice(0, 8) || '无'}]${stale}`)
+      console.log(`    ${p.root}`)
+    }
+    const staleCount = fleet.filter((p) => p.status === 'stale').length
+    console.log(`\n共 ${fleet.length} 个项目：${fleet.length - staleCount} 健康 · ${staleCount} 待回写`)
+    if (staleCount > 0) process.exitCode = 1
+  })
+
+/* -------------------------------- doctor -------------------------------- */
+
+program
+  .command('doctor')
+  .description('环境自检')
+  .action(async () => {
+    loadEnv()
+    console.log(`平台根（工具与 .env）：${platformRoot()}`)
+    console.log(`node：${process.version}`)
+    const { execFile } = await import('node:child_process')
+    const gitOk = await new Promise<boolean>((resolve) => {
+      execFile('git', ['--version'], (err) => resolve(!err))
+    })
+    console.log(`git：${gitOk ? '可用' : '不可用（writeback/check 需要）'}`)
+    const sdkCfg = loadSdkConfig()
+    console.log(`AI 配置：${sdkCfg ? `已配置（${sdkCfg.model} @ ${sdkCfg.baseUrl}）→ sdk 引擎可用` : '未配置（.env: AI_BASE_URL/AI_API_KEY/AI_MODEL）→ 默认走 agent 引擎'}`)
+    const cwdRoot = resolveProjectRoot()
+    const hasKb = existsSync(path.join(cwdRoot, 'kb', '.manifest.json'))
+    console.log(`当前目录项目：${cwdRoot}${hasKb ? '（已有 kb）' : '（无 kb）'}`)
+  })
+
+program.parseAsync().catch((err: unknown) => {
+  die(err instanceof Error ? err.message : String(err))
+})
