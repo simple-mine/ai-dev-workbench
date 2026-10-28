@@ -8,7 +8,7 @@ export const IGNORED_DIR_NAMES = new Set([
   'vendor', '.venv', 'venv', '__pycache__', '.idea', '.vscode', 'coverage', 'node_modules',
   '.next', '.nuxt', '.output', '.turbo', '.cache', '.runtime', '.zcode', '.claude', '.cursor',
   'logs', 'log', 'tmp', 'temp', '.pytest_cache', '.mypy_cache', '.ruff_cache', 'playwright-report',
-  'test-results', '.terraform', '.gradle', '.mvn',
+  'test-results', '.terraform', '.gradle', '.mvn', '__MACOSX',
 ])
 
 export interface WalkedFile {

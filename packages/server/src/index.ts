@@ -14,17 +14,39 @@ import {
   renderWorklist,
   saveProbe,
   scanFleet,
+  findCandidates,
   unitOutputAbsPath,
   walkFiles,
   worklistPath,
 } from '@aidp/core'
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
-/** 管理台扫描根（管理员视角的"在哪里找项目"，不是注册表） */
+/** 平台仓库根：从本文件向上找 pnpm-workspace.yaml */
+function platformRoot(): string {
+  let dir = path.dirname(fileURLToPath(import.meta.url))
+  for (let i = 0; i < 8; i += 1) {
+    if (existsSync(path.join(dir, 'pnpm-workspace.yaml'))) return dir
+    const parent = path.dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return ''
+}
+
+/**
+ * 管理台扫描根（管理员视角的"在哪里找项目"，不是注册表）。
+ * 默认取平台仓库的上级目录：个人工作区布局里平台与项目并排放置。
+ * 不用 '.'——pnpm 启动时 cwd 是 packages/server，相对路径会扫错地方。
+ */
 function projectsRoots(): string[] {
-  const raw = process.env.AIDP_PROJECTS_ROOTS?.trim() || '.'
-  return raw.split(';').map((s) => s.trim()).filter(Boolean)
+  const raw = process.env.AIDP_PROJECTS_ROOTS?.trim()
+  if (raw) {
+    return raw.split(';').map((s) => s.trim()).filter(Boolean).map((r) => path.resolve(r))
+  }
+  const root = platformRoot()
+  return root ? [path.dirname(root)] : ['.']
 }
 
 const TEXT_EXT = new Set(['.md', '.json', '.txt', '.yml', '.yaml', '.xml', '.csv', '.mjs', '.ts', '.js', '.py', '.go', '.java'])
@@ -52,7 +74,8 @@ export function createApp(): Hono {
     const root = c.req.query('root') || projectsRoots()[0] || ''
     if (!root || !existsSync(root)) return c.json({ error: `路径不存在：${root}` }, 400)
     const fleet = await scanFleet(root, { maxDepth: 2 })
-    return c.json({ root, fleet })
+    const candidates = findCandidates(root, { maxDepth: 2 })
+    return c.json({ root, fleet, candidates })
   })
 
   app.get('/api/project', async (c) => {

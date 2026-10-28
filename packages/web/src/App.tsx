@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import {
   Alert,
   App as AntApp,
+  AutoComplete,
   Button,
   Card,
   Descriptions,
@@ -10,7 +11,6 @@ import {
   Layout,
   List,
   Menu,
-  Select,
   Space,
   Spin,
   Tabs,
@@ -19,12 +19,14 @@ import {
 } from 'antd'
 import {
   FileTextOutlined,
+  FolderAddOutlined,
   FolderOutlined,
   MedicineBoxOutlined,
   ProjectOutlined,
   RocketOutlined,
 } from '@ant-design/icons'
 import {
+  CandidateProject,
   FleetProject,
   ProjectDetail,
   getFleet,
@@ -51,7 +53,9 @@ export default function App() {
   const { message, modal } = AntApp.useApp()
   const [roots, setRoots] = useState<string[]>([])
   const [root, setRoot] = useState('')
+  const [rootInput, setRootInput] = useState('')
   const [fleet, setFleet] = useState<FleetProject[]>([])
+  const [candidates, setCandidates] = useState<CandidateProject[]>([])
   const [fleetLoading, setFleetLoading] = useState(false)
   const [selected, setSelected] = useState<string>('')
   const [detail, setDetail] = useState<ProjectDetail | null>(null)
@@ -63,7 +67,10 @@ export default function App() {
     getRoots()
       .then((r) => {
         setRoots(r.roots)
-        if (r.roots[0]) setRoot(r.roots[0])
+        if (r.roots[0]) {
+          setRoot(r.roots[0])
+          setRootInput(r.roots[0])
+        }
       })
       .catch((e: Error) => message.error(`加载扫描根失败：${e.message}`))
   }, [message])
@@ -73,7 +80,10 @@ export default function App() {
       if (!r) return
       setFleetLoading(true)
       getFleet(r)
-        .then((d) => setFleet(d.fleet))
+        .then((d) => {
+          setFleet(d.fleet)
+          setCandidates(d.candidates ?? [])
+        })
         .catch((e: Error) => message.error(e.message))
         .finally(() => setFleetLoading(false))
     },
@@ -169,18 +179,23 @@ export default function App() {
           管理员用：项目初始化 / 舰队巡检 / 知识浏览 —— 开发链路零侵入
         </Typography.Text>
         <div style={{ flex: 1 }} />
-        <Select
-          style={{ minWidth: 280 }}
-          value={root}
-          onChange={setRoot}
+        <AutoComplete
+          style={{ minWidth: 300 }}
+          value={rootInput}
           options={roots.map((r) => ({ value: r, label: r }))}
+          onChange={setRootInput}
+          onSelect={(v) => setRoot(String(v))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && rootInput.trim()) setRoot(rootInput.trim())
+          }}
+          placeholder="扫描根：下拉选择，或输入任意路径后回车"
         />
       </Header>
       <Layout>
         <Sider width={330} theme="light" style={{ borderRight: '1px solid #f0f0f0', overflow: 'auto' }}>
           <Spin spinning={fleetLoading}>
             <Menu selectable={false} mode="inline" style={{ borderInlineEnd: 'none' }}>
-              <Menu.ItemGroup key="g" title={`项目（${fleet.length}） · ${root}`}>
+              <Menu.ItemGroup key="onboarded" title={`已接入（${fleet.length}）`}>
                 {fleet.map((p) => {
                   const tag = STATUS_TAG[p.status] ?? { color: 'default', text: p.status }
                   return (
@@ -199,7 +214,27 @@ export default function App() {
                 })}
                 {fleet.length === 0 && (
                   <Menu.Item key="empty" disabled>
-                    （该目录下暂无含 kb 的项目；先在操作里初始化）
+                    （还没有已接入的项目）
+                  </Menu.Item>
+                )}
+              </Menu.ItemGroup>
+              <Menu.ItemGroup key="candidates" title={`待接入（${candidates.length}）`}>
+                {candidates.map((p) => (
+                  <Menu.Item
+                    key={p.root}
+                    icon={<FolderAddOutlined />}
+                    onClick={() => loadDetail(p.root)}
+                    style={selected === p.root ? { background: '#e6f4ff' } : undefined}
+                  >
+                    <Space>
+                      <span>{p.name}</span>
+                      <Tag>{p.markers[0]}</Tag>
+                    </Space>
+                  </Menu.Item>
+                ))}
+                {candidates.length === 0 && (
+                  <Menu.Item key="no-cand" disabled>
+                    （扫描根下没有发现新项目；可切换扫描根）
                   </Menu.Item>
                 )}
               </Menu.ItemGroup>
@@ -207,7 +242,9 @@ export default function App() {
           </Spin>
         </Sider>
         <Content style={{ padding: 16 }}>
-          {!selected && <Empty description="选择左侧项目查看（管理台只读浏览 + 初始化/分析动作）" />}
+          {!selected && (
+            <Empty description="从左侧「待接入」选择项目开始接入：初始化 → 生成分析工作单 → 交给 AI 会话执行 → 合并生成 kb" />
+          )}
           {selected && detailLoading && <Spin />}
           {selected && detail && (
             <Tabs
@@ -222,6 +259,13 @@ export default function App() {
                   ),
                   children: (
                     <Space direction="vertical" style={{ width: '100%' }} size="middle">
+                      {!detail.hasKb && (
+                        <Alert
+                          type="info"
+                          showIcon
+                          message="尚未接入：三步完成 —— ① 初始化 → ② 生成分析工作单并交给 AI 会话（ZCode）执行 → ③ 合并产出生成 kb"
+                        />
+                      )}
                       {detail.check.status === 'stale' && (
                         <Alert
                           type="error"
@@ -249,14 +293,14 @@ export default function App() {
                       </Card>
                       <Card title="管理动作">
                         <Space wrap>
-                          <Button icon={<MedicineBoxOutlined />} loading={busy} onClick={() => runAction('init')}>
-                            初始化（探测+门禁+docs 脚手架）
+                          <Button type={!detail.hasKb ? 'primary' : 'default'} icon={<MedicineBoxOutlined />} loading={busy} onClick={() => runAction('init')}>
+                            {detail.hasKb ? '初始化（重新探测+门禁）' : '① 接入初始化（探测+门禁+docs 种子）'}
                           </Button>
                           <Button icon={<RocketOutlined />} loading={busy} onClick={() => runAction('analyze')}>
-                            生成分析工作单
+                            ② 生成分析工作单（交 AI 会话执行）
                           </Button>
                           <Button loading={busy} onClick={() => runAction('merge')}>
-                            合并单元产出并生成 kb
+                            ③ 合并单元产出，生成 kb（完成接入）
                           </Button>
                         </Space>
                         {detail.worklists.length > 0 && (

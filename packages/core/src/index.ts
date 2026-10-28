@@ -102,5 +102,5 @@ export type { WritebackPlan } from './writeback/index.js'
 export { ensureScaffold } from './scaffold/index.js'
 export type { ScaffoldReport } from './scaffold/index.js'
 
-export { scanFleet } from './scan/index.js'
-export type { FleetProject } from './scan/index.js'
+export { findCandidates, scanFleet } from './scan/index.js'
+export type { CandidateProject, FleetProject } from './scan/index.js'

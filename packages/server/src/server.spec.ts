@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -61,9 +63,26 @@ describe('管理台服务端 API', () => {
       pages: [],
     }, null)
 
-    const fleetRes = await app.request(`/api/fleet?root=${encodeURIComponent(path.dirname(projectRoot))}`)
-    const fleet = (await fleetRes.json()) as { fleet: { name: string; status: string }[] }
-    expect(fleet.fleet.some((p) => p.name && p.status)).toBe(true)
+    // 独立扫描根：已接入（含 kb/.manifest.json）→ 舰队；未接入（有清单标记）→ candidates
+    const scanRoot = mkdtempSync(path.join(tmpdir(), 'aidp-scanroot-'))
+    const onboarded = path.join(scanRoot, 'onboarded-demo')
+    mkdirSync(path.join(onboarded, 'kb'), { recursive: true })
+    writeFileSync(
+      path.join(onboarded, 'kb', '.manifest.json'),
+      JSON.stringify({ version: 1, project: 'onboarded-demo', updatedAt: new Date().toISOString(), entries: [] }),
+    )
+    mkdirSync(path.join(scanRoot, 'cand-web'), { recursive: true })
+    writeFileSync(path.join(scanRoot, 'cand-web', 'package.json'), '{}\n')
+
+    const fleetRes = await app.request(`/api/fleet?root=${encodeURIComponent(scanRoot)}`)
+    const fleet = (await fleetRes.json()) as {
+      fleet: { name: string; status: string; root: string }[]
+      candidates: { name: string; root: string; markers: string[] }[]
+    }
+    expect(fleet.fleet.map((p) => p.name)).toContain('onboarded-demo')
+    expect(fleet.candidates.map((c) => c.name)).toContain('cand-web')
+    expect(fleet.candidates.some((c) => c.root === onboarded)).toBe(false)
+    rmSync(scanRoot, { recursive: true, force: true })
 
     const fileRes = await app.request(`/api/file?path=${encodeURIComponent(path.join(projectRoot, 'kb', 'README.md'))}`)
     expect(fileRes.status).toBe(200)
