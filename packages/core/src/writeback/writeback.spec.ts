@@ -50,6 +50,7 @@ function minimalBundle(): FactsBundle {
     standards: [],
     pages: [],
     domains: [],
+    flows: [],
   }
 }
 

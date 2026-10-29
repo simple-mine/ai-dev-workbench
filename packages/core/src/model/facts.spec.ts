@@ -115,4 +115,26 @@ describe('换 id 的语义去重（重跑换 id 不产生新旧并存的重复�
     const out = mergeUnitOutput(b, { wirings: [wiring('wiring-zhcz-base-uum', 2)] })
     expect(out.wirings.map((w) => w.id)).toEqual(['wiring-zhcz-base-uum'])
   })
+
+  it('flows 按同 id upsert 合并（同 id 覆盖）', () => {
+    const flow = (id: string, steps: number) => ({
+      id,
+      name: '流程',
+      area: 'be' as const,
+      summary: '',
+      steps: Array.from({ length: steps }, (_, i) => ({
+        id: `${id}-s${i}`,
+        name: `步骤${i}`,
+        detail: '',
+        caller: { file: 'a.py', lines: '1-2', token: 't' },
+        evidence: [],
+      })),
+      evidence: [],
+    })
+    const b = emptyBundle('p')
+    b.flows = [flow('flow-a', 2)]
+    const out = mergeUnitOutput(b, { flows: [flow('flow-a', 5)] })
+    expect(out.flows).toHaveLength(1)
+    expect(out.flows[0]?.steps).toHaveLength(5)
+  })
 })

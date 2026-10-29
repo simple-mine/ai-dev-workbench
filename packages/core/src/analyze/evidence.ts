@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import type { DomainFact, DomainItem } from '../model/facts.js'
+import type { DomainFact, DomainItem, FlowFact, FlowStep } from '../model/facts.js'
 
 export interface EvidenceDrop {
   /** 被丢弃的 domain / item 的 id */
@@ -67,4 +67,47 @@ export function sanitizeDomainEvidence(
     kept.push({ ...domain, items })
   }
   return { domains: kept, dropped }
+}
+
+function flowEndpointHits(projectRoot: string, side: { file: string; lines: string; token: string }, role: string, lineCache?: Map<string, string[]>): { ok: boolean; why: string } {
+  const hit = refHitsRange(projectRoot, side.file, side.lines, side.token, lineCache)
+  return hit.hit ? { ok: true, why: '' } : { ok: false, why: `${role} token "${side.token}" 不可核（${hit.why}）` }
+}
+
+/**
+ * 流程证据门禁（merge 前调用）：每步的调用点/被调点 token 必须在所引 file:lines 内逐字命中，否则丢步。
+ * 「A 调 B」只有调用点与被调点双侧可核才成立——流程内容同样只收代码可证事实。
+ * 步骤全被丢弃的流程整体丢弃。
+ */
+export function sanitizeFlowEvidence(
+  projectRoot: string,
+  flows: FlowFact[],
+): { flows: FlowFact[]; dropped: EvidenceDrop[] } {
+  const lineCache = new Map<string, string[]>()
+  const dropped: EvidenceDrop[] = []
+  const kept: FlowFact[] = []
+  for (const flow of flows) {
+    const steps: FlowStep[] = []
+    for (const step of flow.steps) {
+      const caller = flowEndpointHits(projectRoot, step.caller, '调用点', lineCache)
+      if (!caller.ok) {
+        dropped.push({ id: step.id, name: step.name, reason: caller.why })
+        continue
+      }
+      if (step.callee) {
+        const callee = flowEndpointHits(projectRoot, step.callee, '被调点', lineCache)
+        if (!callee.ok) {
+          dropped.push({ id: step.id, name: step.name, reason: callee.why })
+          continue
+        }
+      }
+      steps.push(step)
+    }
+    if (steps.length === 0) {
+      dropped.push({ id: flow.id, name: flow.name, reason: '全部步骤未过证据门禁，整条流程丢弃' })
+      continue
+    }
+    kept.push({ ...flow, steps })
+  }
+  return { flows: kept, dropped }
 }

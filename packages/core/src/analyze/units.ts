@@ -4,7 +4,7 @@ import type { ProbeReport } from '../probe/report.js'
 import { areaOfDir } from '../probe/report.js'
 import { isSourceFile } from '../probe/walk.js'
 
-export type UnitKind = 'components' | 'common' | 'wiring' | 'standards' | 'pages' | 'survey' | 'domains'
+export type UnitKind = 'components' | 'common' | 'wiring' | 'standards' | 'pages' | 'survey' | 'domains' | 'flows'
 
 export interface AnalysisUnit {
   id: string
@@ -32,6 +32,8 @@ const GOALS: Record<UnitKind, string> = {
     '自由侦察：项目没有明显的组件/公共方法目录结构时，从取证文件中提取任何值得沉淀的组件、公共方法、接线与规范事实。',
   domains:
     '识别业务域事实：从入口类与流程/单据/状态枚举中提取业务域——每个业务域一条事实（name 用业务中文名，summary 概括入口根路径与单据/流程构成）；items 列可核事实（入口端点分组、流程类型常量、状态枚举、业务规则常量），每条 item 的 refs 必须填代码里真实存在、且能在 evidence 所引行号内逐字命中的标识符/路径/注解原文（merge 时机器校验，命中不了直接丢弃）。只收代码可证事实，禁止推断与臆造。id 用 dom-<小写连字符名>。',
+  flows:
+    '识别跨类业务流程/链路事实：每个流程一条事实（id 用 flow-<业务名小写连字符>，稳定命名勿随轮次更换），steps 按执行顺序列步骤；每步 caller 必填——调用点所在文件、行段、以及该行段内逐字存在的调用标识 token；callee 尽量填——被调方法声明/实现所在文件、行段、声明标识 token（入口步骤可省 callee，如外部系统触发）。merge 时机器校验：token 在所引行号内逐字命中不了直接丢步。只收代码可证的调用关系，禁止推断；宁缺毋滥。',
 }
 
 /** 入口类文件名启发式：Controller/Resource/Endpoint（多语言）+ Java 的 Provider（Spring/Dubbo 门面） */
@@ -56,6 +58,11 @@ function filesUnder<T extends { path: string }>(files: T[], dirs: string[]): T[]
 
 function takeSmallest(files: { path: string; size: number }[], limit: number): string[] {
   return [...files].sort((a, b) => a.size - b.size).slice(0, limit).map((f) => f.path).sort()
+}
+
+/** 流程取证用：实现层文件越大流程逻辑越重，按体积降序取 */
+function takeLargest(files: { path: string; size: number }[], limit: number): string[] {
+  return [...files].sort((a, b) => b.size - a.size).slice(0, limit).map((f) => f.path).sort()
 }
 
 /** 实际规划入口：需要项目文件清单（含大小）与探测报告 */
@@ -207,6 +214,26 @@ export function planUnitsWithFiles(
           scopeDirs: [...new Set(evidence.map((f) => path.dirname(f)))].slice(0, 8),
           evidenceFiles: evidence,
         })
+      })
+    }
+
+    // 业务流程单元：实现层大文件（ServiceImpl/Manager 等）为取证，提取跨类调用链路；
+    // 排除入口类（已归 domains）、实体/DTO 数据载体与公共方法目录（流程逻辑不在那里）
+    const FLOW_EXCLUDE_RE = /\/(?:entity|dal|dto|vo|po|model|mapper)\//i
+    const areaOf = (p: string) => areaOfDir(path.dirname(p), { feRoot: report.feRoot, beRoot: report.beRoot, areas: report.areas })
+    const flowCandidates = sourceFiles.filter(
+      (f) => !isEntryFile(f.path) && !FLOW_EXCLUDE_RE.test(f.path) && !commonDirs.some((d) => f.path === d || f.path.startsWith(d + '/')) && areaOf(f.path) === area,
+    )
+    const flowEvidence = takeLargest(flowCandidates, cap)
+    if (flowEvidence.length > 0) {
+      units.push({
+        id: `flows-${area}`,
+        kind: 'flows',
+        area,
+        title: `${area === 'fe' ? '前端' : area === 'be' ? '后端' : '代码'}业务流程链路提取`,
+        goal: GOALS.flows,
+        scopeDirs: [...new Set(flowEvidence.map((f) => path.dirname(f)))].slice(0, 8),
+        evidenceFiles: flowEvidence,
       })
     }
   }

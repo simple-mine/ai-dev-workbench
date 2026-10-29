@@ -54,6 +54,7 @@ function facts() {
     standards: [],
     pages: [],
     domains: [],
+    flows: [],
   }
 }
 

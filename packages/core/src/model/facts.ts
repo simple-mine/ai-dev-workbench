@@ -104,6 +104,34 @@ export const DomainFact = z.object({
   evidence: z.array(Evidence).default([]),
 })
 
+/** 流程步骤的单侧证据端点：token 必须在该 file:lines 内逐字命中（证据门禁） */
+export const FlowEndpoint = z.object({
+  file: z.string(),
+  lines: z.string(),
+  token: z.string(),
+  note: z.string().optional(),
+})
+
+export const FlowStep = z.object({
+  id: z.string(),
+  name: z.string(),
+  detail: z.string().default(''),
+  /** 调用点：A 调 B 的发生位置 */
+  caller: FlowEndpoint,
+  /** 被调点：被调方法声明/实现位置（入口步骤可省略，如外部系统触发） */
+  callee: FlowEndpoint.optional(),
+  evidence: z.array(Evidence).default([]),
+})
+
+export const FlowFact = z.object({
+  id: z.string(),
+  name: z.string(),
+  area: areaEnum,
+  summary: z.string().default(''),
+  steps: z.array(FlowStep).default([]),
+  evidence: z.array(Evidence).default([]),
+})
+
 export const UnitOutputSchema = z.object({
   components: z.array(ComponentFact).optional(),
   commonMethods: z.array(CommonMethodFact).optional(),
@@ -111,6 +139,7 @@ export const UnitOutputSchema = z.object({
   standards: z.array(StandardFact).optional(),
   pages: z.array(PageFact).optional(),
   domains: z.array(DomainFact).optional(),
+  flows: z.array(FlowFact).optional(),
 })
 
 export const FactsBundleSchema = z.object({
@@ -123,6 +152,7 @@ export const FactsBundleSchema = z.object({
   standards: z.array(StandardFact).default([]),
   pages: z.array(PageFact).default([]),
   domains: z.array(DomainFact).default([]),
+  flows: z.array(FlowFact).default([]),
 })
 
 export type Evidence = z.infer<typeof Evidence>
@@ -135,6 +165,9 @@ export type StandardFact = z.infer<typeof StandardFact>
 export type PageFact = z.infer<typeof PageFact>
 export type DomainItem = z.infer<typeof DomainItem>
 export type DomainFact = z.infer<typeof DomainFact>
+export type FlowEndpoint = z.infer<typeof FlowEndpoint>
+export type FlowStep = z.infer<typeof FlowStep>
+export type FlowFact = z.infer<typeof FlowFact>
 export type UnitOutput = z.infer<typeof UnitOutputSchema>
 export type FactsBundle = z.infer<typeof FactsBundleSchema>
 export type { Area }
@@ -150,6 +183,7 @@ export function emptyBundle(project: string): FactsBundle {
     standards: [],
     pages: [],
     domains: [],
+    flows: [],
   }
 }
 
@@ -212,19 +246,28 @@ export function mergeUnitOutput(bundle: FactsBundle, output: UnitOutput, deleted
     standards: prune(upsert(bundle.standards, output.standards)),
     pages: prune(upsert(bundle.pages, output.pages)),
     domains: prune(dedupeDomains(upsert(bundle.domains, output.domains))),
+    flows: prune(upsert(bundle.flows, output.flows)),
   }
 }
 
 /** 事实条目引用的源文件（用于删除判定与 kb 指纹） */
 export function collectSources(
   fact:
-    | { sourcePaths?: string[]; clientPaths?: string[]; declaredIn?: string; evidence?: Evidence[]; items?: { evidence?: Evidence[] }[] }
+    | {
+        sourcePaths?: string[]
+        clientPaths?: string[]
+        declaredIn?: string
+        evidence?: Evidence[]
+        items?: { evidence?: Evidence[] }[]
+        steps?: { caller: { file: string }; callee?: { file: string }; evidence?: Evidence[] }[]
+      }
     | ComponentFact
     | CommonMethodFact
     | WiringFact
     | StandardFact
     | PageFact
-    | DomainFact,
+    | DomainFact
+    | FlowFact,
 ): string[] {
   const out = new Set<string>()
   const f = fact as {
@@ -233,12 +276,18 @@ export function collectSources(
     declaredIn?: string
     evidence?: Evidence[]
     items?: { evidence?: Evidence[] }[]
+    steps?: { caller: { file: string }; callee?: { file: string }; evidence?: Evidence[] }[]
   }
   for (const p of f.sourcePaths ?? []) out.add(p)
   for (const p of f.clientPaths ?? []) out.add(p)
   if (f.declaredIn) out.add(f.declaredIn)
   for (const e of f.evidence ?? []) if (e.file) out.add(e.file)
   for (const item of f.items ?? []) for (const e of item.evidence ?? []) if (e.file) out.add(e.file)
+  for (const step of f.steps ?? []) {
+    if (step.caller.file) out.add(step.caller.file)
+    if (step.callee?.file) out.add(step.callee.file)
+    for (const e of step.evidence ?? []) if (e.file) out.add(e.file)
+  }
   return [...out]
 }
 
@@ -322,6 +371,24 @@ export const UNIT_OUTPUT_EXAMPLE: Record<string, unknown> = {
         },
       ],
       evidence: [{ file: 'internal/handler/order.go', lines: '1-60' }],
+    },
+  ],
+  flows: [
+    {
+      id: 'flow-order-approval',
+      name: '订单审核链路',
+      area: 'be',
+      summary: '订单从提交到终审入账的调用链（每步调用关系双侧可核）',
+      steps: [
+        {
+          id: 'flow-order-approval-submit',
+          name: '提交送审',
+          detail: '控制器调用审核服务',
+          caller: { file: 'internal/handler/order.go', lines: '48-52', token: 'orderService.submitAudit' },
+          callee: { file: 'internal/service/order_audit.go', lines: '30-34', token: 'func (s *OrderAuditService) SubmitAudit' },
+        },
+      ],
+      evidence: [{ file: 'internal/service/order_audit.go', lines: '30-80' }],
     },
   ],
 }

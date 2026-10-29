@@ -25,6 +25,7 @@ import {
   renderCommon,
   renderComponent,
   renderDomain,
+  renderFlow,
   renderKbRoot,
   renderStandards,
   renderWiring,
@@ -107,6 +108,10 @@ function renderEntry(
     case 'domain': {
       const fact = bundle.domains.find((d) => `domain-${d.id}` === entry.entryId)
       return fact ? renderDomain(fact) : `<!-- 业务域事实缺失：${entry.entryId} -->\n`
+    }
+    case 'flow': {
+      const fact = bundle.flows.find((f) => `flow-${f.id}` === entry.entryId)
+      return fact ? renderFlow(fact) : `<!-- 业务流程事实缺失：${entry.entryId} -->\n`
     }
     default:
       return ''

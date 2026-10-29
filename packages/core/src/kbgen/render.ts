@@ -5,6 +5,8 @@ import {
   type CommonMethodFact,
   type DomainFact,
   type FactsBundle,
+  type FlowEndpoint,
+  type FlowFact,
   type StandardFact,
   type WiringFact,
 } from '../model/facts.js'
@@ -13,7 +15,7 @@ import { GENERATOR_TAG } from '../model/version.js'
 import type { ProbeReport } from '../probe/report.js'
 import { buildFrontmatter } from './frontmatter.js'
 
-export type KbKind = 'kb-root' | 'standards' | 'area-readme' | 'common' | 'component' | 'wiring' | 'domain' | 'agents'
+export type KbKind = 'kb-root' | 'standards' | 'area-readme' | 'common' | 'component' | 'wiring' | 'domain' | 'flow' | 'agents'
 
 const AREA_LABEL: Record<Area, string> = { fe: '前端', be: '后端', code: '代码' }
 
@@ -88,18 +90,24 @@ export function renderKbRoot(project: string, bundle: FactsBundle, probe: ProbeR
     const wirings = bundle.wirings.filter((w) => w.area === area)
     const pages = bundle.pages.filter((p) => p.area === area)
     const domains = bundle.domains.filter((d) => d.area === area)
+    const flows = bundle.flows.filter((f) => f.area === area)
     const cells: string[] = []
     if (domains.length > 0) cells.push(`业务域 ${domains.length} 个`)
+    if (flows.length > 0) cells.push(`流程 ${flows.length} 条`)
     if (comps.length > 0) cells.push(`组件 ${comps.length} 件`)
     if (pages.length > 0) cells.push(`页面 ${pages.length} 个`)
     if (commons.length > 0) cells.push(`公共方法 ${commons.length} 个`)
     if (wirings.length > 0) cells.push(`接线 ${wirings.length} 项`)
     const entries: string[] = []
-    if (comps.length + pages.length + domains.length > 0) entries.push(`kb/${area}/README.md`)
+    if (comps.length + pages.length + domains.length + flows.length > 0) entries.push(`kb/${area}/README.md`)
     if (commons.length > 0) entries.push(`kb/${area}/common.md`)
     if (domains.length > 0)
       entries.push(
         domains.map((d) => paths?.get(`domain-${d.id}`) ?? `kb/${area}/domains/${sanitizeFileName(d.id, 'dom')}.md`).join(' · '),
+      )
+    if (flows.length > 0)
+      entries.push(
+        flows.map((f) => paths?.get(`flow-${f.id}`) ?? `kb/${area}/flows/${sanitizeFileName(f.id, 'flow')}.md`).join(' · '),
       )
     if (wirings.length > 0)
       entries.push(
@@ -153,16 +161,17 @@ export function renderStandards(bundle: FactsBundle): string {
   return lines.join('\n')
 }
 
-/** kb/<area>/README.md —— 区域总账（业务域 + 组件清单 + 页面装配公式 + 公共方法索引） */
+/** kb/<area>/README.md —— 区域总账（业务域 + 业务流程 + 组件清单 + 页面装配公式 + 公共方法索引） */
 export function renderAreaReadme(area: Area, bundle: FactsBundle, paths?: KbPathMap): string {
   const label = AREA_LABEL[area]
   const comps = bundle.components.filter((c) => c.area === area).sort((a, b) => a.name.localeCompare(b.name))
   const pages = bundle.pages.filter((p) => p.area === area)
   const commons = bundle.commonMethods.filter((c) => c.area === area)
   const domains = bundle.domains.filter((d) => d.area === area)
+  const flows = bundle.flows.filter((f) => f.area === area)
   const lines: string[] = []
   lines.push(
-    buildFrontmatter({ tags: ['kb', 'area-readme'], description: `${label}区总账：业务域 ${domains.length} 个·组件 ${comps.length} 件·页面 ${pages.length} 个·公共方法 ${commons.length} 个` }),
+    buildFrontmatter({ tags: ['kb', 'area-readme'], description: `${label}区总账：业务域 ${domains.length} 个·流程 ${flows.length} 条·组件 ${comps.length} 件·页面 ${pages.length} 个·公共方法 ${commons.length} 个` }),
     '',
   )
   lines.push(`# ${label}区总账`, '')
@@ -173,6 +182,16 @@ export function renderAreaReadme(area: Area, bundle: FactsBundle, paths?: KbPath
     for (const d of domains) {
       const link = paths?.get(`domain-${d.id}`) ?? `domains/${sanitizeFileName(d.id, 'dom')}.md`
       lines.push(`| ${d.name} | ${d.summary || '—'} | ${linkInArea(link)} |`)
+    }
+    lines.push('')
+  }
+  if (flows.length > 0) {
+    lines.push('## 业务流程', '')
+    lines.push('| 流程 | 概述 | 文档 |')
+    lines.push('|---|---|---|')
+    for (const f of flows) {
+      const link = paths?.get(`flow-${f.id}`) ?? `flows/${sanitizeFileName(f.id, 'flow')}.md`
+      lines.push(`| ${f.name} | ${f.summary || '—'} | ${linkInArea(link)} |`)
     }
     lines.push('')
   }
@@ -339,6 +358,45 @@ export function renderDomain(fact: DomainFact): string {
   lines.push('')
   if (fact.evidence.length > 0) {
     lines.push('## 域级证据', '', ...evidenceLines(fact.evidence), '')
+  }
+  return lines.join('\n')
+}
+
+function flowCite(e: FlowEndpoint): string {
+  return `\`${e.token}\` @ ${e.file}${e.lines ? `:${e.lines}` : ''}`
+}
+
+/** kb/<area>/flows/<flow-id>.md —— 业务流程链路（调用关系双侧 token 机器可核） */
+export function renderFlow(fact: FlowFact): string {
+  const label = AREA_LABEL[fact.area]
+  const lines: string[] = []
+  lines.push(
+    buildFrontmatter({
+      tags: ['kb', 'flow'],
+      description: `${fact.name} —— ${fact.summary || '业务流程链路'}`,
+      extra: { 'flow-id': fact.id },
+    }),
+    '',
+  )
+  lines.push(`# 业务流程：${fact.name}（${label}）`, '')
+  if (fact.summary) {
+    lines.push(fact.summary, '')
+  }
+  lines.push(
+    '> 流程步骤的调用关系机器可核：调用点/被调点的 token 在所引 file:lines 内逐字命中（merge 时门禁校验）；只记代码可证事实，不含推断。',
+    '',
+  )
+  lines.push('## 步骤链', '')
+  lines.push('| # | 步骤 | 说明 | 调用点 | 被调点 |')
+  lines.push('|---|---|---|---|---|')
+  fact.steps.forEach((s, i) => {
+    lines.push(`| ${i + 1} | ${s.name} | ${s.detail || '—'} | ${flowCite(s.caller)} | ${s.callee ? flowCite(s.callee) : '—'} |`)
+  })
+  lines.push('')
+  const extraEv = fact.steps.flatMap((s) => s.evidence)
+  const all = [...fact.evidence, ...extraEv]
+  if (all.length > 0) {
+    lines.push('## 证据', '', ...evidenceLines(all.slice(0, 30)), '')
   }
   return lines.join('\n')
 }

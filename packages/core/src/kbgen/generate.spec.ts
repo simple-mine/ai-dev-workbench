@@ -99,6 +99,7 @@ function fixtureBundle(): FactsBundle {
       },
     ],
     domains: [],
+    flows: [],
   }
 }
 
@@ -366,5 +367,37 @@ describe('kb 生成器', () => {
     expect(loadManifest(root8).entries.find((e) => e.id === 'wiring-wiring-old-id')).toBeUndefined()
     expect(loadManifest(root8).entries.find((e) => e.id === 'wiring-wiring-new-id')?.path).toBe('kb/be/apis/notify/README.md')
     void r
+  })
+
+  it('流程文档落盘 + 区总账与总 README 登记', () => {
+    const root9 = copyFixtureToTmp('webapp-vue-python')
+    writeFileSync(path.join(root9, 'be/app/audit.py'), 'def submit_audit():\n    pass\n', 'utf8')
+    const b = fixtureBundle()
+    b.flows = [
+      {
+        id: 'flow-order-audit',
+        name: '订单审核链路',
+        area: 'be',
+        summary: '提交到终审的调用链',
+        steps: [
+          {
+            id: 'flow-order-audit-submit',
+            name: '提交送审',
+            detail: '入口触发审核服务',
+            caller: { file: 'be/app/audit.py', lines: '1-2', token: 'submit_audit' },
+            callee: { file: 'be/app/audit.py', lines: '1-2', token: 'def submit_audit' },
+            evidence: [],
+          },
+        ],
+        evidence: [],
+      },
+    ]
+    generateKb(root9, 'asset-web', b, null)
+    expect(existsSync(path.join(root9, 'kb/be/flows/flow-order-audit.md'))).toBe(true)
+    const doc = readFileSync(path.join(root9, 'kb/be/flows/flow-order-audit.md'), 'utf8')
+    expect(doc).toContain('flow-order-audit')
+    expect(doc).toContain('`submit_audit` @ be/app/audit.py:1-2')
+    expect(readFileSync(path.join(root9, 'kb/be/README.md'), 'utf8')).toContain('flows/flow-order-audit.md')
+    expect(readFileSync(path.join(root9, 'kb/README.md'), 'utf8')).toContain('流程 1 条')
   })
 })

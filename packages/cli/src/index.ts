@@ -25,6 +25,7 @@ import {
   renderWorklist,
   runSdkUnit,
   sanitizeDomainEvidence,
+  sanitizeFlowEvidence,
   saveBundle,
   saveProbe,
   saveUnitOutput,
@@ -155,6 +156,14 @@ function mergeAndGenerate(
       }
       output = { ...output, domains }
     }
+    if (output.flows && output.flows.length > 0) {
+      const { flows, dropped } = sanitizeFlowEvidence(rootPath, output.flows)
+      if (dropped.length > 0) {
+        console.log(`! 流程证据门禁丢弃 ${dropped.length} 条步骤/流程（调用点/被调点 token 在证据行号内不可核）：`)
+        for (const d of dropped) console.log(`    ${d.id} ${d.name}：${d.reason}`)
+      }
+      output = { ...output, flows }
+    }
     bundle = mergeUnitOutput(bundle, output)
   }
   const bad = outputs.filter((o) => !o.output)
@@ -195,6 +204,7 @@ function entryIdsForOutputs(outputs: UnitOutput[]): Set<string> {
     for (const c of o.components ?? []) ids.add(`component-${c.id}`)
     for (const w of o.wirings ?? []) ids.add(`wiring-${w.id}`)
     for (const d of o.domains ?? []) ids.add(`domain-${d.id}`)
+    for (const f of o.flows ?? []) ids.add(`flow-${f.id}`)
     const areas = new Set([...(o.commonMethods ?? []).map((m) => m.area)])
     for (const a of areas) ids.add(`common-${a}`)
     if ((o.standards ?? []).length > 0) ids.add('standards')

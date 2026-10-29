@@ -62,6 +62,7 @@ describe('管理台服务端 API', () => {
       standards: [],
       pages: [],
       domains: [],
+      flows: [],
     }, null)
 
     // 独立扫描根：已接入（含 kb/.manifest.json）→ 舰队；未接入（有清单标记）→ candidates

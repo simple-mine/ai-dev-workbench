@@ -49,8 +49,9 @@ export function planKbEntries(project: string, bundle: FactsBundle, probe: Probe
     const wirings = bundle.wirings.filter((w) => w.area === area)
     const pages = bundle.pages.filter((p) => p.area === area)
     const domains = bundle.domains.filter((d) => d.area === area)
+    const flows = bundle.flows.filter((f) => f.area === area)
 
-    if (comps.length + commons.length + wirings.length + pages.length + domains.length > 0) {
+    if (comps.length + commons.length + wirings.length + pages.length + domains.length + flows.length > 0) {
       entries.push({
         entryId: `area-${area}`,
         relPath: uniquePath(`kb/${area}/README.md`),
@@ -74,6 +75,10 @@ export function planKbEntries(project: string, bundle: FactsBundle, probe: Probe
       // 文件名取稳定 domain-id 而非可变业务名：重跑换名/换摘要不再产生新文件（OA.md → OA.md-2 旧账的根治）
       const rel = uniquePath(`kb/${area}/domains/${sanitizeFileName(d.id, 'dom')}.md`)
       entries.push({ entryId: `domain-${d.id}`, relPath: rel, kind: 'domain', sources: collectSources(d), factId: d.id })
+    }
+    for (const f of flows) {
+      const rel = uniquePath(`kb/${area}/flows/${sanitizeFileName(f.id, 'flow')}.md`)
+      entries.push({ entryId: `flow-${f.id}`, relPath: rel, kind: 'flow', sources: collectSources(f), factId: f.id })
     }
   }
 
