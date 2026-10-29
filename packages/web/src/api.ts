@@ -51,7 +51,7 @@ export const getProject = (path: string) => api<ProjectDetail>(`/api/project?pat
 export const getFile = (path: string) => api<{ path: string; content: string }>(`/api/file?path=${encodeURIComponent(path)}`)
 export const postInit = (path: string) => api<{ ok: boolean; scaffold: Record<string, string> }>('/api/init', { method: 'POST', body: JSON.stringify({ path }) })
 export const postAnalyze = (path: string) =>
-  api<{ ok: boolean; worklistPath: string; units: { id: string; evidenceFiles: number }[]; hint: string }>('/api/analyze', {
+  api<{ ok: boolean; worklistPath: string; prompt: string; units: { id: string; evidenceFiles: number }[]; hint: string }>('/api/analyze', {
     method: 'POST',
     body: JSON.stringify({ path }),
   })

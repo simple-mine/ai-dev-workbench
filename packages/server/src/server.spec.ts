@@ -98,9 +98,11 @@ describe('管理台服务端 API', () => {
       body: JSON.stringify({ path: projectRoot }),
     })
     expect(res.status).toBe(200)
-    const data = (await res.json()) as { ok: boolean; worklistPath: string; units: { id: string }[] }
+    const data = (await res.json()) as { ok: boolean; worklistPath: string; prompt: string; units: { id: string }[] }
     expect(data.ok).toBe(true)
     expect(data.units.length).toBeGreaterThan(0)
     expect(data.worklistPath).toContain('worklists')
+    expect(data.prompt).toContain(data.worklistPath)
+    expect(data.prompt).toContain('.aidp/units/')
   })
 })

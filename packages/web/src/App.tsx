@@ -1,22 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
-import {
-  Alert,
-  App as AntApp,
-  AutoComplete,
-  Button,
-  Card,
-  Descriptions,
-  Empty,
-  Layout,
-  List,
-  Menu,
-  Space,
-  Spin,
-  Tabs,
-  Tag,
-  Typography,
-} from 'antd'
+import { Alert, App as AntApp, AutoComplete, Button, Card, Descriptions, Empty, Layout, List, Menu, Space, Spin, Tabs, Tag, Typography } from 'antd'
+import type { MenuProps } from 'antd'
 import {
   FileTextOutlined,
   FolderAddOutlined,
@@ -127,13 +112,26 @@ export default function App() {
           const r = await postAnalyze(selected)
           modal.info({
             title: `分析工作单已生成（${r.units.length} 个单元）`,
+            width: 680,
             content: (
               <div>
                 <p>
-                  <Typography.Text code>{r.worklistPath}</Typography.Text>
+                  下一步：在 <b>ZCode（或其他 AI 会话）中打开该项目</b>
+                  <Typography.Text code>{selected}</Typography.Text>，粘贴这段提示词让它执行：
                 </p>
-                <p>{r.hint}</p>
-                <p>单元：{r.units.map((u) => u.id).join('、')}</p>
+                <Typography.Paragraph
+                  copyable={{ text: r.prompt, tooltips: ['复制提示词', '已复制'] }}
+                  style={{ background: '#f6f8fa', padding: 12, borderRadius: 6, whiteSpace: 'pre-wrap', fontSize: 12 }}
+                >
+                  {r.prompt}
+                </Typography.Paragraph>
+                <p>
+                  AI 执行完单元产出后，回到这里点「③ 合并」完成接入。
+                  {detail?.hasKb ? '' : '（门禁与 docs 种子已随本步自动落位，无需再点 ①）'}
+                </p>
+                <p>
+                  <Typography.Text type="secondary">单元：{r.units.map((u) => u.id).join('、')}</Typography.Text>
+                </p>
               </div>
             ),
           })
@@ -149,7 +147,7 @@ export default function App() {
         setBusy(false)
       }
     },
-    [selected, root, loadDetail, loadFleet, message, modal],
+    [selected, root, detail, loadDetail, loadFleet, message, modal],
   )
 
   const fileList = (files: { path: string }[], absDir: string, emptyText: string) => (
@@ -168,6 +166,52 @@ export default function App() {
       )}
     />
   )
+
+  const fleetMenuItems: MenuProps['items'] = [
+    {
+      key: 'onboarded',
+      type: 'group',
+      label: `已接入（${fleet.length}）`,
+      children: [
+        ...fleet.map((p) => {
+          const tag = STATUS_TAG[p.status] ?? { color: 'default', text: p.status }
+          return {
+            key: p.root,
+            icon: <FolderOutlined />,
+            onClick: () => loadDetail(p.root),
+            style: selected === p.root ? { background: '#e6f4ff' } : undefined,
+            label: (
+              <Space>
+                <span>{p.name}</span>
+                <Tag color={tag.color}>{tag.text}</Tag>
+              </Space>
+            ),
+          }
+        }),
+        ...(fleet.length === 0 ? [{ key: 'empty', disabled: true, label: '（还没有已接入的项目）' }] : []),
+      ],
+    },
+    {
+      key: 'candidates',
+      type: 'group',
+      label: `待接入（${candidates.length}）`,
+      children: [
+        ...candidates.map((p) => ({
+          key: p.root,
+          icon: <FolderAddOutlined />,
+          onClick: () => loadDetail(p.root),
+          style: selected === p.root ? { background: '#e6f4ff' } : undefined,
+          label: (
+            <Space>
+              <span>{p.name}</span>
+              <Tag>{p.markers[0]}</Tag>
+            </Space>
+          ),
+        })),
+        ...(candidates.length === 0 ? [{ key: 'no-cand', disabled: true, label: '（扫描根下没有发现新项目；可切换扫描根）' }] : []),
+      ],
+    },
+  ]
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
@@ -194,51 +238,7 @@ export default function App() {
       <Layout>
         <Sider width={330} theme="light" style={{ borderRight: '1px solid #f0f0f0', overflow: 'auto' }}>
           <Spin spinning={fleetLoading}>
-            <Menu selectable={false} mode="inline" style={{ borderInlineEnd: 'none' }}>
-              <Menu.ItemGroup key="onboarded" title={`已接入（${fleet.length}）`}>
-                {fleet.map((p) => {
-                  const tag = STATUS_TAG[p.status] ?? { color: 'default', text: p.status }
-                  return (
-                    <Menu.Item
-                      key={p.root}
-                      icon={<FolderOutlined />}
-                      onClick={() => loadDetail(p.root)}
-                      style={selected === p.root ? { background: '#e6f4ff' } : undefined}
-                    >
-                      <Space>
-                        <span>{p.name}</span>
-                        <Tag color={tag.color}>{tag.text}</Tag>
-                      </Space>
-                    </Menu.Item>
-                  )
-                })}
-                {fleet.length === 0 && (
-                  <Menu.Item key="empty" disabled>
-                    （还没有已接入的项目）
-                  </Menu.Item>
-                )}
-              </Menu.ItemGroup>
-              <Menu.ItemGroup key="candidates" title={`待接入（${candidates.length}）`}>
-                {candidates.map((p) => (
-                  <Menu.Item
-                    key={p.root}
-                    icon={<FolderAddOutlined />}
-                    onClick={() => loadDetail(p.root)}
-                    style={selected === p.root ? { background: '#e6f4ff' } : undefined}
-                  >
-                    <Space>
-                      <span>{p.name}</span>
-                      <Tag>{p.markers[0]}</Tag>
-                    </Space>
-                  </Menu.Item>
-                ))}
-                {candidates.length === 0 && (
-                  <Menu.Item key="no-cand" disabled>
-                    （扫描根下没有发现新项目；可切换扫描根）
-                  </Menu.Item>
-                )}
-              </Menu.ItemGroup>
-            </Menu>
+            <Menu selectable={false} mode="inline" style={{ borderInlineEnd: 'none' }} items={fleetMenuItems} />
           </Spin>
         </Sider>
         <Content style={{ padding: 16 }}>

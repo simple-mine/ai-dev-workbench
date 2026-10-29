@@ -137,12 +137,21 @@ export function createApp(): Hono {
       unitOutputPath: (unitId: string) => unitOutputAbsPath(root, unitId),
     })
     writeFileSync(wl, worklist, 'utf8')
+    const prompt = [
+      `请接入此项目到 AIDP 知识库。分析工作单已生成，按以下步骤执行：`,
+      ``,
+      `1. 读取工作单：${wl}`,
+      `2. 逐单元执行：读取该单元任务书列出的全部取证文件，按其输出要求把事实 JSON 写入对应 .aidp/units/<单元ID>.json（每条事实必须带 file/lines 证据，只依据取证文件，宁少报不错报，无事实可提取写 {}）`,
+      `3. 全部单元完成后，运行工作单末尾的合并命令，生成 kb/ 与 AGENTS.md`,
+      `4. 汇报：有效单元数、写入与受保护的 kb 文件数`,
+    ].join('\n')
     return c.json({
       ok: true,
       worklistPath: wl,
+      prompt,
       units: units.map((u) => ({ id: u.id, kind: u.kind, area: u.area, evidenceFiles: u.evidenceFiles.length })),
       pendingUnits: loadUnitOutputs(root, units.map((u) => u.id)).filter((l) => l.output !== null && Object.keys(l.output).length > 0).length,
-      hint: '把工作单交给 ZCode 会话执行（读取证文件 → 写 .aidp/units/*.json → 跑合并命令）',
+      hint: '在 ZCode（或其他 AI 会话）中打开该项目，粘贴上面的提示词执行；完成后回工作台点「③ 合并」',
     })
   })
 
