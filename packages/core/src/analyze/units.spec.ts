@@ -67,4 +67,27 @@ describe('分析单元规划', () => {
     expect(wb.map((u) => u.kind)).toContain('domains')
     expect(wb.find((u) => u.kind === 'domains')?.evidenceFiles).toContain('be/app/OrderController.py')
   })
+
+  it('入口类超上限：domains 按模块目录分桶成多单元，全覆盖且目录不拆散', async () => {
+    const root = copyFixtureToTmp('webapp-vue-python')
+    const { mkdirSync, writeFileSync } = await import('node:fs')
+    const path = await import('node:path')
+    const dirs = ['be/app/quota', 'be/app/bill', 'be/app/pay']
+    let i = 0
+    for (const d of dirs) {
+      mkdirSync(path.join(root, d), { recursive: true })
+      for (let j = 0; j < 10; j++) writeFileSync(path.join(root, d, `Ctl${i++}Controller.java`), 'class X {}\n', 'utf8')
+    }
+    const probe = await probeProject(root)
+    const units = planUnitsWithFiles(probe, walkFiles(root), { maxEvidencePerUnit: 24 })
+    const domainsUnits = units.filter((u) => u.id.startsWith('domains-be'))
+    expect(domainsUnits.length).toBeGreaterThan(1)
+    expect(domainsUnits.map((u) => u.id)).toEqual(['domains-be-1', 'domains-be-2'])
+    const covered = domainsUnits.flatMap((u) => u.evidenceFiles).filter((f) => f.endsWith('Controller.java'))
+    expect(new Set(covered).size).toBe(30)
+    for (const u of domainsUnits) expect(u.evidenceFiles.length).toBeLessThanOrEqual(24)
+    // 同模块目录的入口类留在同一单元：quota 目录只出现在一个桶里
+    const quotaOwners = domainsUnits.filter((u) => u.evidenceFiles.some((f) => f.startsWith('be/app/quota/')))
+    expect(quotaOwners).toHaveLength(1)
+  })
 })

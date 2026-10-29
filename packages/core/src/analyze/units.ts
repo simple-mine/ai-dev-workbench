@@ -58,11 +58,6 @@ function takeSmallest(files: { path: string; size: number }[], limit: number): s
   return [...files].sort((a, b) => a.size - b.size).slice(0, limit).map((f) => f.path).sort()
 }
 
-/** 业务域取证用：入口类越大业务越重，按体积降序取（避免最小优先把大 Controller 排除在外） */
-function takeLargest(files: { path: string; size: number }[], limit: number): string[] {
-  return [...files].sort((a, b) => b.size - a.size).slice(0, limit).map((f) => f.path).sort()
-}
-
 /** 实际规划入口：需要项目文件清单（含大小）与探测报告 */
 export function planUnitsWithFiles(
   report: ProbeReport,
@@ -176,18 +171,42 @@ export function planUnitsWithFiles(
       }
     }
 
-    // 业务域单元：入口类文件（Controller/Provider 等）为取证，提取单据/流程/状态等可证业务事实
+    // 业务域单元：入口类文件（Controller/Provider 等）为取证，提取单据/流程/状态等可证业务事实。
+    // 入口类超过单单元取证上限时按模块目录分桶成多个单元（目录保持完整、路径字典序稳定），
+    // 覆盖全部入口类而不是只取最大的 cap 个——漏桶就是漏业务域
     const areaEntryFiles = entryFiles.filter((f) => areaOfDir(path.dirname(f.path), { feRoot: report.feRoot, beRoot: report.beRoot, areas: report.areas }) === area)
     if (areaEntryFiles.length > 0) {
-      const evidence = takeLargest(areaEntryFiles, cap)
-      units.push({
-        id: `domains-${area}`,
-        kind: 'domains',
-        area,
-        title: `${area === 'fe' ? '前端' : area === 'be' ? '后端' : '代码'}业务域事实提取`,
-        goal: GOALS.domains,
-        scopeDirs: [...new Set(evidence.map((f) => path.dirname(f)))].slice(0, 8),
-        evidenceFiles: evidence,
+      const byDir = new Map<string, { path: string; size: number }[]>()
+      for (const f of areaEntryFiles) {
+        const dir = path.dirname(f.path)
+        const list = byDir.get(dir) ?? []
+        list.push(f)
+        byDir.set(dir, list)
+      }
+      const chunks: { path: string; size: number }[][] = []
+      let cur: { path: string; size: number }[] = []
+      for (const [, files] of [...byDir.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+        for (let i = 0; i < files.length; i += cap) {
+          const seg = files.slice(i, i + cap).sort((a, b) => a.path.localeCompare(b.path))
+          if (cur.length > 0 && cur.length + seg.length > cap) {
+            chunks.push(cur)
+            cur = []
+          }
+          cur.push(...seg)
+        }
+      }
+      if (cur.length > 0) chunks.push(cur)
+      chunks.forEach((chunk, i) => {
+        const evidence = chunk.map((f) => f.path).sort()
+        units.push({
+          id: chunks.length === 1 ? `domains-${area}` : `domains-${area}-${i + 1}`,
+          kind: 'domains',
+          area,
+          title: `${area === 'fe' ? '前端' : area === 'be' ? '后端' : '代码'}业务域事实提取${chunks.length > 1 ? `（${i + 1}/${chunks.length}）` : ''}`,
+          goal: GOALS.domains,
+          scopeDirs: [...new Set(evidence.map((f) => path.dirname(f)))].slice(0, 8),
+          evidenceFiles: evidence,
+        })
       })
     }
   }
