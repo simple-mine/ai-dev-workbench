@@ -1,9 +1,10 @@
+import path from 'node:path'
 import type { Area } from '../model/version.js'
 import type { ProbeReport } from '../probe/report.js'
 import { areaOfDir } from '../probe/report.js'
 import { isSourceFile } from '../probe/walk.js'
 
-export type UnitKind = 'components' | 'common' | 'wiring' | 'standards' | 'pages' | 'survey'
+export type UnitKind = 'components' | 'common' | 'wiring' | 'standards' | 'pages' | 'survey' | 'domains'
 
 export interface AnalysisUnit {
   id: string
@@ -29,6 +30,16 @@ const GOALS: Record<UnitKind, string> = {
     '识别页面/路由：每个页面一条事实（名称、路由、用到的组件、职责）。id 用 page-<小写连字符名>。',
   survey:
     '自由侦察：项目没有明显的组件/公共方法目录结构时，从取证文件中提取任何值得沉淀的组件、公共方法、接线与规范事实。',
+  domains:
+    '识别业务域事实：从入口类与流程/单据/状态枚举中提取业务域——每个业务域一条事实（name 用业务中文名，summary 概括入口根路径与单据/流程构成）；items 列可核事实（入口端点分组、流程类型常量、状态枚举、业务规则常量），每条 item 的 refs 必须填代码里真实存在、且能在 evidence 所引行号内逐字命中的标识符/路径/注解原文（merge 时机器校验，命中不了直接丢弃）。只收代码可证事实，禁止推断与臆造。id 用 dom-<小写连字符名>。',
+}
+
+/** 入口类文件名启发式：Controller/Resource/Endpoint（多语言）+ Java 的 Provider（Spring/Dubbo 门面） */
+const ENTRY_FILE_RE = /[^/]*(?:controller|resource|endpoint)\.(?:java|kt|cs|py|go|rb|ts|js)$/i
+const JAVA_PROVIDER_RE = /[^/]*provider\.java$/i
+
+function isEntryFile(p: string): boolean {
+  return ENTRY_FILE_RE.test(p) || JAVA_PROVIDER_RE.test(p)
 }
 
 const LINT_BASENAMES = [
@@ -47,6 +58,11 @@ function takeSmallest(files: { path: string; size: number }[], limit: number): s
   return [...files].sort((a, b) => a.size - b.size).slice(0, limit).map((f) => f.path).sort()
 }
 
+/** 业务域取证用：入口类越大业务越重，按体积降序取（避免最小优先把大 Controller 排除在外） */
+function takeLargest(files: { path: string; size: number }[], limit: number): string[] {
+  return [...files].sort((a, b) => b.size - a.size).slice(0, limit).map((f) => f.path).sort()
+}
+
 /** 实际规划入口：需要项目文件清单（含大小）与探测报告 */
 export function planUnitsWithFiles(
   report: ProbeReport,
@@ -55,6 +71,7 @@ export function planUnitsWithFiles(
 ): AnalysisUnit[] {
   const cap = opts?.maxEvidencePerUnit ?? 24
   const sourceFiles = files.filter((f) => isSourceFile(f.path))
+  const entryFiles = sourceFiles.filter((f) => isEntryFile(f.path))
   const units: AnalysisUnit[] = []
 
   const dirsOf = (dirs: string[], area: Area): string[] =>
@@ -158,6 +175,21 @@ export function planUnitsWithFiles(
         })
       }
     }
+
+    // 业务域单元：入口类文件（Controller/Provider 等）为取证，提取单据/流程/状态等可证业务事实
+    const areaEntryFiles = entryFiles.filter((f) => areaOfDir(path.dirname(f.path), { feRoot: report.feRoot, beRoot: report.beRoot, areas: report.areas }) === area)
+    if (areaEntryFiles.length > 0) {
+      const evidence = takeLargest(areaEntryFiles, cap)
+      units.push({
+        id: `domains-${area}`,
+        kind: 'domains',
+        area,
+        title: `${area === 'fe' ? '前端' : area === 'be' ? '后端' : '代码'}业务域事实提取`,
+        goal: GOALS.domains,
+        scopeDirs: [...new Set(evidence.map((f) => path.dirname(f)))].slice(0, 8),
+        evidenceFiles: evidence,
+      })
+    }
   }
 
   // 兜底：一个单元都没有（陌生结构项目）→ survey
@@ -188,6 +220,7 @@ export function planUnitsForFiles(
 
   const inDirs = (p: string, dirs: string[]): boolean => dirs.some((d) => p === d || p.startsWith(d + '/'))
   const classify = (p: string): UnitKind => {
+    if (isEntryFile(p)) return 'domains'
     if (inDirs(p, report.candidates.componentDirs)) return 'components'
     if (inDirs(p, report.candidates.commonDirs)) return 'common'
     if (inDirs(p, report.candidates.serviceDirs)) return 'wiring'
