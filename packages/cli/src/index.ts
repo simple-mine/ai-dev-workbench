@@ -9,6 +9,7 @@ import {
   checkKbFreshness,
   createDefaultCaller,
   ensureScaffold,
+  ensureWorkspaceAgents,
   generateKb,
   gitHead,
   loadBundle,
@@ -493,6 +494,45 @@ program
     const staleCount = fleet.filter((p) => p.status === 'stale').length
     console.log(`\n共 ${fleet.length} 个项目：${fleet.length - staleCount} 健康 · ${staleCount} 待回写`)
     if (staleCount > 0) process.exitCode = 1
+  })
+
+/* ------------------------------- workspace ------------------------------- */
+
+interface WorkspaceOpts {
+  path?: string
+  force?: boolean
+  dryRun?: boolean
+}
+
+program
+  .command('workspace')
+  .description('多仓库工作区：识别目录下的独立仓库并生成/更新工作区路由 AGENTS.md（会话打开大目录时的总入口）')
+  .option('--path <dir>', '工作区根（默认调用目录）')
+  .option('--force', '覆盖人工写的工作区 AGENTS.md')
+  .option('--dry-run', '只探测不落盘')
+  .action(async (opts: WorkspaceOpts) => {
+    const base = invocationCwd()
+    const dir = opts.path ? (path.isAbsolute(opts.path) ? opts.path : path.resolve(base, opts.path)) : base
+    if (!existsSync(dir)) die(`路径不存在：${dir}`)
+    const report = await ensureWorkspaceAgents(dir, { force: opts.force, dryRun: opts.dryRun })
+    if (!report) {
+      die(`不是多仓库工作区（${dir} 自身是项目/仓库，或其下不足 2 个独立项目）`)
+    }
+    const { workspace, file, action } = report
+    console.log(`✓ 工作区 ${workspace.name}：${workspace.projects.length} 个独立仓库`)
+    for (const p of workspace.projects) {
+      const area = (p.areas ?? []).join('+') || '?'
+      const kb = p.onboarded ? `kb ${p.kbEntries ?? '?'} 条` : '未接入'
+      console.log(`    ${p.dir}/  [${area}${p.stack ? ' · ' + p.stack : ''}]  ${kb}`)
+    }
+    const label: Record<string, string> = {
+      created: '已生成',
+      updated: '已更新',
+      unchanged: '内容无变化',
+      protected: '人工文件未动（--force 可覆盖）',
+    }
+    console.log(`  AGENTS.md：${label[action]} → ${file}${opts.dryRun ? '（dry-run，未落盘）' : ''}`)
+    console.log(`  下一步：在 ZCode 打开工作区根即可按路由开发；子仓库未接入的先各自 aidp analyze 接入`)
   })
 
 /* -------------------------------- doctor -------------------------------- */

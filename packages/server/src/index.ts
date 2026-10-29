@@ -3,6 +3,8 @@ import { Hono } from 'hono'
 import {
   checkKbFreshness,
   ensureScaffold,
+  ensureWorkspaceAgents,
+  groupWorkspaces,
   generateKb,
   loadBundle,
   loadManifest,
@@ -76,7 +78,8 @@ export function createApp(): Hono {
     if (!root || !existsSync(root)) return c.json({ error: `路径不存在：${root}` }, 400)
     const fleet = await scanFleet(root, { maxDepth: 2 })
     const candidates = findCandidates(root, { maxDepth: 2 })
-    return c.json({ root, fleet, candidates })
+    const workspaces = groupWorkspaces(root, [...fleet.map((p) => p.root), ...candidates.map((p) => p.root)])
+    return c.json({ root, fleet, candidates, workspaces })
   })
 
   app.get('/api/project', async (c) => {
@@ -189,6 +192,36 @@ export function createApp(): Hono {
       unchanged: report.unchanged.length,
       protected: report.protected.length,
       evidenceDropped,
+    })
+  })
+
+  app.post('/api/workspace', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { path?: string }
+    const root = body.path?.trim() || ''
+    if (!root || !existsSync(root)) return c.json({ error: `路径不存在：${root}` }, 400)
+    const report = await ensureWorkspaceAgents(root)
+    if (!report) return c.json({ error: '不是多仓库工作区（自身是项目/仓库，或其下不足 2 个独立项目）' }, 400)
+    const label: Record<string, string> = {
+      created: '已生成工作区路由',
+      updated: '已更新工作区路由',
+      unchanged: '路由内容无变化',
+      protected: '存在人工写的 AGENTS.md，未覆盖（可用 CLI --force）',
+    }
+    return c.json({
+      ok: true,
+      agents: report.action,
+      message: label[report.action],
+      file: report.file,
+      workspace: {
+        root: report.workspace.root,
+        name: report.workspace.name,
+        projects: report.workspace.projects.map((p) => ({
+          dir: p.dir,
+          onboarded: p.onboarded,
+          areas: p.areas ?? [],
+          stack: p.stack ?? '',
+        })),
+      },
     })
   })
 

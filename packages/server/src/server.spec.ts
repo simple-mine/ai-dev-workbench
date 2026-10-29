@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -74,15 +74,42 @@ describe('管理台服务端 API', () => {
     )
     mkdirSync(path.join(scanRoot, 'cand-web'), { recursive: true })
     writeFileSync(path.join(scanRoot, 'cand-web', 'package.json'), '{}\n')
+    // 扫描根直接子项目：共享业务前缀的一对 → 聚成工作区
+    for (const dir of ['ship-crew-api', 'ship-crew-web']) {
+      mkdirSync(path.join(scanRoot, dir), { recursive: true })
+      writeFileSync(path.join(scanRoot, dir, 'package.json'), '{}\n')
+    }
 
     const fleetRes = await app.request(`/api/fleet?root=${encodeURIComponent(scanRoot)}`)
     const fleet = (await fleetRes.json()) as {
       fleet: { name: string; status: string; root: string }[]
       candidates: { name: string; root: string; markers: string[] }[]
+      workspaces: { root: string; name: string; projectRoots: string[] }[]
     }
     expect(fleet.fleet.map((p) => p.name)).toContain('onboarded-demo')
     expect(fleet.candidates.map((c) => c.name)).toContain('cand-web')
     expect(fleet.candidates.some((c) => c.root === onboarded)).toBe(false)
+    expect(fleet.workspaces).toHaveLength(1)
+    expect(fleet.workspaces[0]?.projectRoots).toContain(path.join(scanRoot, 'ship-crew-web'))
+
+    const wsRes = await app.request('/api/workspace', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: scanRoot }),
+    })
+    expect(wsRes.status).toBe(200)
+    const ws = (await wsRes.json()) as { ok: boolean; agents: string; workspace: { projects: { dir: string }[] } }
+    expect(ws.ok).toBe(true)
+    expect(ws.agents).toBe('created')
+    expect(ws.workspace.projects.map((p) => p.dir).sort()).toEqual(['cand-web', 'onboarded-demo', 'ship-crew-api', 'ship-crew-web'])
+    expect(readFileSync(path.join(scanRoot, 'AGENTS.md'), 'utf8')).toContain('aidp:workspace-agents')
+
+    const notWsRes = await app.request('/api/workspace', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: projectRoot }),
+    })
+    expect(notWsRes.status).toBe(400)
     rmSync(scanRoot, { recursive: true, force: true })
 
     const fileRes = await app.request(`/api/file?path=${encodeURIComponent(path.join(projectRoot, 'kb', 'README.md'))}`)

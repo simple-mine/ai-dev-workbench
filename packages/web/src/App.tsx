@@ -5,15 +5,18 @@ import type { MenuProps } from 'antd'
 import {
   FileTextOutlined,
   FolderAddOutlined,
+  FolderOpenOutlined,
   FolderOutlined,
   MedicineBoxOutlined,
   ProjectOutlined,
   RocketOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons'
 import {
   CandidateProject,
   FleetProject,
   ProjectDetail,
+  WorkspaceGroup,
   getFleet,
   getFile,
   getProject,
@@ -21,6 +24,7 @@ import {
   postAnalyze,
   postInit,
   postMerge,
+  postWorkspace,
 } from './api.js'
 
 const { Sider, Content, Header } = Layout
@@ -41,6 +45,7 @@ export default function App() {
   const [rootInput, setRootInput] = useState('')
   const [fleet, setFleet] = useState<FleetProject[]>([])
   const [candidates, setCandidates] = useState<CandidateProject[]>([])
+  const [workspaces, setWorkspaces] = useState<WorkspaceGroup[]>([])
   const [fleetLoading, setFleetLoading] = useState(false)
   const [selected, setSelected] = useState<string>('')
   const [detail, setDetail] = useState<ProjectDetail | null>(null)
@@ -68,6 +73,7 @@ export default function App() {
         .then((d) => {
           setFleet(d.fleet)
           setCandidates(d.candidates ?? [])
+          setWorkspaces(d.workspaces ?? [])
         })
         .catch((e: Error) => message.error(e.message))
         .finally(() => setFleetLoading(false))
@@ -167,6 +173,50 @@ export default function App() {
     />
   )
 
+  const genWorkspace = useCallback(
+    async (wsRoot: string) => {
+      setBusy(true)
+      try {
+        const r = await postWorkspace(wsRoot)
+        message.success(`${r.message} → ${r.file}`)
+      } catch (e) {
+        message.error((e as Error).message)
+      } finally {
+        setBusy(false)
+      }
+    },
+    [message],
+  )
+
+  const projectItem = (p: { root: string; name: string; marker?: string }) => ({
+    key: p.root,
+    icon: <FolderAddOutlined />,
+    onClick: () => loadDetail(p.root),
+    style: selected === p.root ? { background: '#e6f4ff' } : undefined,
+    label: (
+      <Space>
+        <span>{p.name}</span>
+        {p.marker ? <Tag>{p.marker}</Tag> : null}
+      </Space>
+    ),
+  })
+
+  // 待接入候选按工作区聚合：同一父目录 ≥2 个项目的收进子菜单，其余平铺
+  const groupedCandidates = (() => {
+    const byWs = new Map<string, { ws: WorkspaceGroup; projects: CandidateProject[] }>()
+    const standalone: CandidateProject[] = []
+    for (const p of candidates) {
+      const ws = workspaces.find((w) => w.projectRoots.includes(p.root))
+      if (!ws) standalone.push(p)
+      else {
+        const slot = byWs.get(ws.root) ?? { ws, projects: [] }
+        slot.projects.push(p)
+        byWs.set(ws.root, slot)
+      }
+    }
+    return { groups: [...byWs.values()], standalone }
+  })()
+
   const fleetMenuItems: MenuProps['items'] = [
     {
       key: 'onboarded',
@@ -196,17 +246,25 @@ export default function App() {
       type: 'group',
       label: `待接入（${candidates.length}）`,
       children: [
-        ...candidates.map((p) => ({
-          key: p.root,
-          icon: <FolderAddOutlined />,
-          onClick: () => loadDetail(p.root),
-          style: selected === p.root ? { background: '#e6f4ff' } : undefined,
+        ...groupedCandidates.standalone.map((p) => projectItem({ root: p.root, name: p.name, marker: p.markers[0] })),
+        ...groupedCandidates.groups.map(({ ws, projects }) => ({
+          key: `ws-${ws.root}`,
+          icon: <FolderOpenOutlined />,
           label: (
             <Space>
-              <span>{p.name}</span>
-              <Tag>{p.markers[0]}</Tag>
+              <span>{ws.name} 工作区</span>
+              <Tag>{projects.length} 仓库</Tag>
             </Space>
           ),
+          children: [
+            ...projects.map((p) => projectItem({ root: p.root, name: p.name })),
+            {
+              key: `ws-gen-${ws.root}`,
+              icon: <ThunderboltOutlined />,
+              onClick: () => genWorkspace(ws.root),
+              label: '生成工作区路由 AGENTS.md',
+            },
+          ],
         })),
         ...(candidates.length === 0 ? [{ key: 'no-cand', disabled: true, label: '（扫描根下没有发现新项目；可切换扫描根）' }] : []),
       ],

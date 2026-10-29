@@ -40,6 +40,7 @@ git config core.hooksPath .githooks   # 启用提交门禁（一次性）
 | `aidp init` | 初始化项目（探测、门禁、docs 脚手架） |
 | `aidp analyze [--engine sdk\|agent] [--merge]` | 解析生成 kb |
 | `aidp writeback [--since <ref>] [--merge]` | 变更回写 |
+| `aidp workspace [--path <dir>]` | 多仓库工作区：识别独立仓库并生成工作区路由 AGENTS.md |
 | `aidp check` | 保鲜门禁（hook / CI 调用） |
 | `aidp scan <dir>` | 多项目巡检 |
 | `aidp doctor` | 环境自检 |
@@ -48,7 +49,7 @@ git config core.hooksPath .githooks   # 启用提交门禁（一次性）
 ## 目录结构
 
 ```
-packages/core     核心库：探测 probe / 解析编排 analyze / kb 生成 kbgen / 回写与门禁 writeback / 脚手架 scaffold / 巡检 scan / 门禁命令探测 gates
+packages/core     核心库：探测 probe / 解析编排 analyze / kb 生成 kbgen / 回写与门禁 writeback / 脚手架 scaffold / 巡检 scan / 工作区 workspace / 门禁命令探测 gates
 packages/cli      aidp 命令行
 packages/server   管理台 API（Hono）
 packages/web      管理台 UI（React + antd）
