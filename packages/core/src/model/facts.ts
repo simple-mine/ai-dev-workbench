@@ -153,7 +153,42 @@ export function emptyBundle(project: string): FactsBundle {
   }
 }
 
-/** 单元产出合并进 bundle（按 id upsert；sources 全量命中的既有事实会被移除） */
+/** 业务域语义去重：域级首条证据文件（入口类）相同即视为同一业务域的先后版本。
+ *  LLM 重跑域单元可能换 id（dom-quota-caver → dom-quota-carryover），按 id upsert 认不出替代关系，
+ *  新旧两份会并存并各自落盘成两份文档；这里保条目多的（并列取后到=新产出）。 */
+function dedupeDomains(list: DomainFact[]): DomainFact[] {
+  const byEntry = new Map<string, DomainFact>()
+  for (const d of list) {
+    const key = d.evidence[0]?.file ?? `\0${d.id}`
+    const prev = byEntry.get(key)
+    if (!prev || d.items.length >= prev.items.length) byEntry.set(key, d)
+  }
+  return [...byEntry.values()]
+}
+
+/** 公共方法语义去重：declaredIn+name 相同即同一方法（重跑可能换 id，如 cm-is-equ → cm-amt-check-util-is-equ），证据多者胜，并列取后到 */
+function dedupeCommonMethods(list: CommonMethodFact[]): CommonMethodFact[] {
+  const byKey = new Map<string, CommonMethodFact>()
+  for (const m of list) {
+    const key = `${m.declaredIn}\0${m.name}`
+    const prev = byKey.get(key)
+    if (!prev || m.evidence.length >= prev.evidence.length) byKey.set(key, m)
+  }
+  return [...byKey.values()]
+}
+
+/** 接线语义去重：同一外部服务（service 同名）换 id 重跑只留一份，端点多者胜，并列取后到 */
+function dedupeWirings(list: WiringFact[]): WiringFact[] {
+  const byService = new Map<string, WiringFact>()
+  for (const w of list) {
+    const key = w.service.trim().toLowerCase()
+    const prev = byService.get(key)
+    if (!prev || w.endpoints.length >= prev.endpoints.length) byService.set(key, w)
+  }
+  return [...byService.values()]
+}
+
+/** 单元产出合并进 bundle（按 id upsert；sources 全量命中的既有事实会被移除；换 id 的同名域/方法按入口类、声明位+方法名语义去重） */
 export function mergeUnitOutput(bundle: FactsBundle, output: UnitOutput, deletedSources: string[] = []): FactsBundle {
   const deleted = new Set(deletedSources)
   const prune = <T extends { id: string }>(list: T[]): T[] =>
@@ -172,11 +207,11 @@ export function mergeUnitOutput(bundle: FactsBundle, output: UnitOutput, deleted
     ...bundle,
     generatedAt: new Date().toISOString(),
     components: prune(upsert(bundle.components, output.components)),
-    commonMethods: prune(upsert(bundle.commonMethods, output.commonMethods)),
-    wirings: prune(upsert(bundle.wirings, output.wirings)),
+    commonMethods: prune(dedupeCommonMethods(upsert(bundle.commonMethods, output.commonMethods))),
+    wirings: prune(dedupeWirings(upsert(bundle.wirings, output.wirings))),
     standards: prune(upsert(bundle.standards, output.standards)),
     pages: prune(upsert(bundle.pages, output.pages)),
-    domains: prune(upsert(bundle.domains, output.domains)),
+    domains: prune(dedupeDomains(upsert(bundle.domains, output.domains))),
   }
 }
 

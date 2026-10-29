@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collectSources, emptyBundle, mergeUnitOutput } from './facts.js'
+import { collectSources, emptyBundle, mergeUnitOutput, type CommonMethodFact, type DomainFact, type WiringFact } from './facts.js'
 
 describe('事实合并', () => {
   it('按 id upsert，同 id 后写覆盖前写', () => {
@@ -39,5 +39,80 @@ describe('事实合并', () => {
       evidence: [{ file: 'e.ts' }, { file: 'a.ts' }],
     })
     expect(new Set(sources)).toEqual(new Set(['a.ts', 'c.ts', 'd.ts', 'e.ts']))
+  })
+})
+
+const domain = (id: string, entryFile: string, items: number): DomainFact => ({
+  id,
+  name: `域-${id}`,
+  area: 'be',
+  summary: '',
+  items: Array.from({ length: items }, (_, i) => ({
+    id: `${id}-i${i}`,
+    name: `事实${i}`,
+    detail: '',
+    refs: ['/quota/page'],
+    evidence: [{ file: entryFile, lines: '1-9' }],
+  })),
+  evidence: [{ file: entryFile, lines: '1-9' }],
+})
+
+const method = (id: string, name: string, evids: number): CommonMethodFact => ({
+  id,
+  name,
+  signature: '',
+  declaredIn: 'be/app/common/util.py',
+  area: 'be',
+  purpose: '',
+  evidence: Array.from({ length: evids }, () => ({ file: 'be/app/common/util.py', lines: '1-9' })),
+})
+
+describe('换 id 的语义去重（重跑换 id 不产生新旧并存的重复事实）', () => {
+  it('同一入口类换 id 重跑：条目多的新域顶掉旧的薄版本', () => {
+    const b = emptyBundle('p')
+    b.domains = [domain('dom-quota-caver', 'provider/QuotaCaverController.java', 5)]
+    const out = mergeUnitOutput(b, { domains: [domain('dom-quota-carryover', 'provider/QuotaCaverController.java', 18)] })
+    expect(out.domains.map((d) => d.id)).toEqual(['dom-quota-carryover'])
+  })
+
+  it('旧域条目更多时保留旧域：取富版本而非盲取新', () => {
+    const b = emptyBundle('p')
+    b.domains = [domain('dom-rich', 'provider/AController.java', 10)]
+    const out = mergeUnitOutput(b, { domains: [domain('dom-thin', 'provider/AController.java', 3)] })
+    expect(out.domains.map((d) => d.id)).toEqual(['dom-rich'])
+  })
+
+  it('不同入口类的域互不干扰；无域级证据的域按 id 独立保留', () => {
+    const b = emptyBundle('p')
+    b.domains = [domain('dom-a', 'provider/AController.java', 4), { ...domain('dom-x', '', 2), evidence: [] }]
+    const out = mergeUnitOutput(b, { domains: [domain('dom-b', 'provider/BController.java', 6)] })
+    expect(out.domains.map((d) => d.id).sort()).toEqual(['dom-a', 'dom-b', 'dom-x'])
+  })
+
+  it('declaredIn+name 相同换 id 的公共方法去重；bundle 已有重复时空产出合并即自愈', () => {
+    const b = emptyBundle('p')
+    b.commonMethods = [method('cm-is-equ', 'isEqu', 1), method('cm-is-equ-v2', 'isEqu', 2)]
+    const out = mergeUnitOutput(b, {})
+    expect(out.commonMethods.map((m) => m.id)).toEqual(['cm-is-equ-v2'])
+  })
+
+  it('同一外部服务换 id 的接线去重：端点多者胜，并列取后到', () => {
+    const wiring = (id: string, endpoints: number): WiringFact => ({
+      id,
+      service: 'zhcz-base-uum',
+      area: 'be',
+      protocol: 'http',
+      baseUrl: '',
+      envKeys: [],
+      auth: '',
+      notes: [],
+      clientPaths: [],
+      endpoints: Array.from({ length: endpoints }, () => ({ path: '/api/x', method: 'GET', name: '', purpose: '', callerPath: '' })),
+      evidence: [],
+    })
+    const b = emptyBundle('p')
+    b.wirings = [wiring('wiring-uum-oauth2', 2)]
+    const out = mergeUnitOutput(b, { wirings: [wiring('wiring-zhcz-base-uum', 2)] })
+    expect(out.wirings.map((w) => w.id)).toEqual(['wiring-zhcz-base-uum'])
   })
 })

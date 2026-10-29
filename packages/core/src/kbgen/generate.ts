@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { FactsBundle } from '../model/facts.js'
 import { GENERATOR_TAG } from '../model/version.js'
@@ -72,6 +72,8 @@ export interface GenerateReport {
   written: string[]
   unchanged: string[]
   protected: ProtectedFile[]
+  /** 本次回收的过期/无登记生成文档（换 id/改名残留）；dry-run 时为将回收清单 */
+  removed: string[]
   manifest: KbManifest
   agents: 'created' | 'updated' | 'unchanged' | 'append-suggested' | 'skipped'
 }
@@ -141,6 +143,7 @@ export function generateKb(
   const written: string[] = []
   const unchanged: string[] = []
   const protectedFiles: ProtectedFile[] = []
+  const removed: string[] = []
 
   const nextEntries: KbManifestEntry[] = []
 
@@ -188,10 +191,31 @@ export function generateKb(
     })
   }
 
-  // 旧 manifest 里这次没规划的条目 → 孤儿条目，保留原样（不删文件，只保留登记供人工裁决）
+  // 登记对账：全量计划内但本次 only 未刷新的条目，登记原样保留；
+  // 计划外的孤儿条目分拣——人工文件/curated 保留登记，纯生成物连文件一起回收（换 id/改名不再滞留旧文档）
   const plannedIds = new Set(nextEntries.map((e) => e.id))
+  const fullPlanIds = new Set(all.map((e) => e.entryId))
+  const plannedPaths = new Set(planned.map((e) => e.relPath))
   for (const prev of old.entries) {
-    if (!plannedIds.has(prev.id)) nextEntries.push({ ...prev, generator: prev.generator })
+    if (plannedIds.has(prev.id)) continue
+    if (fullPlanIds.has(prev.id)) {
+      nextEntries.push({ ...prev, generator: prev.generator })
+      continue
+    }
+    const abs = path.join(projectRoot, prev.path)
+    let keepAsCurated = false
+    if (existsSync(abs)) {
+      const fm = parseFrontmatter(readFileSync(abs, 'utf8'))
+      keepAsCurated = !isAidpGenerated(fm) || fm.curated === true
+    }
+    if (keepAsCurated) {
+      nextEntries.push({ ...prev, curated: true })
+    } else if (plannedPaths.has(prev.path)) {
+      // 旧路径已被本次计划的新条目接管（换 id 后同路径落盘）：文件是新内容，只淘汰登记，不删文件
+    } else {
+      if (!opts.dryRun && existsSync(abs)) unlinkSync(abs)
+      removed.push(prev.path)
+    }
   }
 
   let agents: GenerateReport['agents'] = 'skipped'
@@ -244,5 +268,35 @@ export function generateKb(
   }
   if (!opts.dryRun) saveManifest(projectRoot, manifest)
 
-  return { planned, written, unchanged, protected: protectedFiles, manifest, agents }
+  // 磁盘清扫：kb/ 下已无登记的 aidp 生成文件（换 id/改名的残留，如 _.md-2、Api.md）一并回收；人工文件不受影响
+  const registered = new Set(nextEntries.map((e) => e.path))
+  removed.push(...sweepKbUnregistered(projectRoot, registered, opts.dryRun === true))
+
+  return { planned, written, unchanged, protected: protectedFiles, removed, manifest, agents }
+}
+
+/** 递归找 kb/ 下不在登记内的 aidp 生成文件（dryRun 只报不删）；清空的子目录顺手移除 */
+function sweepKbUnregistered(projectRoot: string, registered: Set<string>, dryRun: boolean): string[] {
+  const root = path.join(projectRoot, 'kb')
+  const removed: string[] = []
+  if (!existsSync(root)) return removed
+  const visit = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const abs = path.join(dir, name)
+      if (statSync(abs).isDirectory()) {
+        visit(abs)
+        continue
+      }
+      const rel = path.relative(projectRoot, abs).split(path.sep).join('/')
+      if (registered.has(rel)) continue
+      const fm = parseFrontmatter(readFileSync(abs, 'utf8'))
+      if (isAidpGenerated(fm) && fm.curated !== true) {
+        if (!dryRun) unlinkSync(abs)
+        removed.push(rel)
+      }
+    }
+    if (dir !== root && readdirSync(dir).length === 0) rmdirSync(dir)
+  }
+  visit(root)
+  return removed
 }

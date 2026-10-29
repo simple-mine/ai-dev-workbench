@@ -172,6 +172,10 @@ function mergeAndGenerate(
   })
   console.log(`  kb 生成：写入 ${report.written.length} · 不变 ${report.unchanged.length} · 保护 ${report.protected.length}${opts.dryRun ? '（dry-run，未落盘）' : ''}`)
   for (const p of report.protected) console.log(`    ! 保护 ${p.path}（${p.reason === 'curated' ? '人工润色过' : '人工文件'}）`)
+  if (report.removed.length > 0) {
+    console.log(`  kb 回收：${report.removed.length} 篇过期/无登记的生成文档${opts.dryRun ? '（dry-run，未删除）' : ''}`)
+    for (const p of report.removed) console.log(`    - 回收 ${p}`)
+  }
 
   if (!opts.dryRun) {
     saveBundle(rootPath, bundle)
@@ -179,7 +183,7 @@ function mergeAndGenerate(
       title: opts.changelogTitle,
       lines: [
         `引擎 ${opts.engine}；单元 ${outputs.filter((o) => o.output).length}/${opts.unitTotal} 有效`,
-        `kb 写入 ${report.written.length} 篇，保护 ${report.protected.length} 篇`,
+        `kb 写入 ${report.written.length} 篇，保护 ${report.protected.length} 篇${report.removed.length > 0 ? `，回收 ${report.removed.length} 篇` : ''}`,
       ].filter((l) => l !== ''),
     })
   }
@@ -190,6 +194,7 @@ function entryIdsForOutputs(outputs: UnitOutput[]): Set<string> {
   for (const o of outputs) {
     for (const c of o.components ?? []) ids.add(`component-${c.id}`)
     for (const w of o.wirings ?? []) ids.add(`wiring-${w.id}`)
+    for (const d of o.domains ?? []) ids.add(`domain-${d.id}`)
     const areas = new Set([...(o.commonMethods ?? []).map((m) => m.area)])
     for (const a of areas) ids.add(`common-${a}`)
     if ((o.standards ?? []).length > 0) ids.add('standards')

@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { collectSources, type FactsBundle } from '../model/facts.js'
 import type { ProbeReport } from '../probe/report.js'
 import type { KbKind } from './render.js'
@@ -24,9 +25,12 @@ export function planKbEntries(project: string, bundle: FactsBundle, probe: Probe
       usedPaths.add(p)
       return p
     }
+    // 碰撞回退：-N 插在扩展名前（OA.md → OA-2.md），不能落在扩展名后产生无扩展名文件
+    const ext = path.extname(p)
+    const stem = p.slice(0, p.length - ext.length)
     let i = 2
-    while (usedPaths.has(`${p}-${i}`)) i += 1
-    const final = `${p}-${i}`
+    while (usedPaths.has(`${stem}-${i}${ext}`)) i += 1
+    const final = `${stem}-${i}${ext}`
     usedPaths.add(final)
     return final
   }
@@ -67,7 +71,8 @@ export function planKbEntries(project: string, bundle: FactsBundle, probe: Probe
       entries.push({ entryId: `wiring-${w.id}`, relPath: rel, kind: 'wiring', sources: collectSources(w), factId: w.id })
     }
     for (const d of domains) {
-      const rel = uniquePath(`kb/${area}/domains/${sanitizeFileName(d.name, d.id)}.md`)
+      // 文件名取稳定 domain-id 而非可变业务名：重跑换名/换摘要不再产生新文件（OA.md → OA.md-2 旧账的根治）
+      const rel = uniquePath(`kb/${area}/domains/${sanitizeFileName(d.id, 'dom')}.md`)
       entries.push({ entryId: `domain-${d.id}`, relPath: rel, kind: 'domain', sources: collectSources(d), factId: d.id })
     }
   }

@@ -99,7 +99,7 @@ export function renderKbRoot(project: string, bundle: FactsBundle, probe: ProbeR
     if (commons.length > 0) entries.push(`kb/${area}/common.md`)
     if (domains.length > 0)
       entries.push(
-        domains.map((d) => paths?.get(`domain-${d.id}`) ?? `kb/${area}/domains/${sanitizeFileName(d.name, d.id)}.md`).join(' · '),
+        domains.map((d) => paths?.get(`domain-${d.id}`) ?? `kb/${area}/domains/${sanitizeFileName(d.id, 'dom')}.md`).join(' · '),
       )
     if (wirings.length > 0)
       entries.push(
@@ -171,7 +171,7 @@ export function renderAreaReadme(area: Area, bundle: FactsBundle, paths?: KbPath
     lines.push('| 业务域 | 概述 | 文档 |')
     lines.push('|---|---|---|')
     for (const d of domains) {
-      const link = paths?.get(`domain-${d.id}`) ?? `domains/${sanitizeFileName(d.name, d.id)}.md`
+      const link = paths?.get(`domain-${d.id}`) ?? `domains/${sanitizeFileName(d.id, 'dom')}.md`
       lines.push(`| ${d.name} | ${d.summary || '—'} | ${linkInArea(link)} |`)
     }
     lines.push('')

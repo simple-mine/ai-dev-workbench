@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { FactsBundle } from '../model/facts.js'
@@ -263,5 +263,108 @@ describe('kb 生成器', () => {
     // 幂等：原样再生成 → unchanged
     const r2 = generateKb(root3, 'asset-web', b2, null)
     expect(r2.agents).toBe('unchanged')
+  })
+
+  it('域换 id 重跑：旧文件连带登记一并回收，不滞留新旧两份', () => {
+    const root4 = copyFixtureToTmp('webapp-vue-python')
+    const withDomain = (id: string): FactsBundle => {
+      const b = fixtureBundle()
+      b.domains = [{ id, name: 'OA系统接口', area: 'be', summary: '', items: [], evidence: [{ file: 'be/app/clients/notify.py', lines: '10-40' }] }]
+      return b
+    }
+    generateKb(root4, 'asset-web', withDomain('dom-oa'), null)
+    expect(existsSync(path.join(root4, 'kb/be/domains/dom-oa.md'))).toBe(true)
+
+    const r = generateKb(root4, 'asset-web', withDomain('dom-oa-system'), null)
+    expect(r.removed).toContain('kb/be/domains/dom-oa.md')
+    expect(existsSync(path.join(root4, 'kb/be/domains/dom-oa.md'))).toBe(false)
+    expect(existsSync(path.join(root4, 'kb/be/domains/dom-oa-system.md'))).toBe(true)
+    const manifest = loadManifest(root4)
+    expect(manifest.entries.find((e) => e.id === 'domain-dom-oa')).toBeUndefined()
+    expect(manifest.entries.find((e) => e.id === 'domain-dom-oa-system')?.path).toBe('kb/be/domains/dom-oa-system.md')
+  })
+
+  it('curated 域文档退场时只保留登记，不删文件', () => {
+    const root5 = copyFixtureToTmp('webapp-vue-python')
+    const withDomain = (id: string): FactsBundle => {
+      const b = fixtureBundle()
+      b.domains = [{ id, name: '凭证对接', area: 'be', summary: '', items: [], evidence: [{ file: 'be/app/clients/notify.py', lines: '10-40' }] }]
+      return b
+    }
+    generateKb(root5, 'asset-web', withDomain('dom-cert'), null)
+    const p = path.join(root5, 'kb/be/domains/dom-cert.md')
+    writeFileSync(p, readFileSync(p, 'utf8').replace('curated: false', 'curated: true'), 'utf8')
+
+    const r = generateKb(root5, 'asset-web', withDomain('dom-cert-voucher'), null)
+    expect(existsSync(p)).toBe(true)
+    expect(r.removed).not.toContain('kb/be/domains/dom-cert.md')
+    expect(loadManifest(root5).entries.find((e) => e.id === 'domain-dom-cert')?.curated).toBe(true)
+  })
+
+  it('磁盘清扫：无登记的 aidp 生成残留被回收，人工文件与 curated 不动', () => {
+    const root6 = copyFixtureToTmp('webapp-vue-python')
+    generateKb(root6, 'asset-web', fixtureBundle(), null)
+    mkdirSync(path.join(root6, 'kb/be/domains'), { recursive: true })
+    writeFileSync(
+      path.join(root6, 'kb/be/domains/Api.md'),
+      '---\ntags: [kb, domain]\ndescription: 历史命名残留\ngenerator: aidp@0.1.0\nstatus: generated\ncurated: false\n---\n\n# 旧域\n',
+      'utf8',
+    )
+    writeFileSync(path.join(root6, 'kb/be/domains/手工笔记.md'), '# 人工笔记（无生成标记）\n', 'utf8')
+
+    const r = generateKb(root6, 'asset-web', fixtureBundle(), null)
+    expect(r.removed).toContain('kb/be/domains/Api.md')
+    expect(existsSync(path.join(root6, 'kb/be/domains/Api.md'))).toBe(false)
+    expect(existsSync(path.join(root6, 'kb/be/domains/手工笔记.md'))).toBe(true)
+  })
+
+  it('uniquePath 碰撞回退：-N 落在扩展名前（SearchBar.md → SearchBar-2.md）', () => {
+    const root7 = copyFixtureToTmp('webapp-vue-python')
+    const b = fixtureBundle()
+    b.components.push({
+      id: 'comp-search-bar-be',
+      name: 'SearchBar',
+      area: 'fe',
+      kind: 'ui-component',
+      description: '同名不同实现',
+      sourcePaths: [],
+      apiSurface: [],
+      usageNotes: [],
+      evidence: [],
+    })
+    generateKb(root7, 'asset-web', b, null)
+    expect(existsSync(path.join(root7, 'kb/fe/components/SearchBar-2.md'))).toBe(true)
+    expect(existsSync(path.join(root7, 'kb/fe/components/SearchBar.md-2'))).toBe(false)
+  })
+
+  it('孤儿旧路径被新条目接管时只淘汰登记，不误删新文件', () => {
+    const root8 = copyFixtureToTmp('webapp-vue-python')
+    const withWiring = (id: string): FactsBundle => {
+      const b = fixtureBundle()
+      b.wirings = [{
+        id,
+        service: 'notify',
+        area: 'be',
+        protocol: 'http',
+        baseUrl: '',
+        envKeys: [],
+        auth: '',
+        notes: [],
+        clientPaths: [],
+        endpoints: [],
+        evidence: [{ file: 'be/app/clients/notify.py', lines: '10-40' }],
+      }]
+      return b
+    }
+    generateKb(root8, 'asset-web', withWiring('wiring-old-id'), null)
+    const doc = path.join(root8, 'kb/be/apis/notify/README.md')
+    expect(existsSync(doc)).toBe(true)
+
+    const r = generateKb(root8, 'asset-web', withWiring('wiring-new-id'), null)
+    expect(existsSync(doc)).toBe(true)
+    expect(readFileSync(doc, 'utf8')).toContain('wiring-new-id')
+    expect(loadManifest(root8).entries.find((e) => e.id === 'wiring-wiring-old-id')).toBeUndefined()
+    expect(loadManifest(root8).entries.find((e) => e.id === 'wiring-wiring-new-id')?.path).toBe('kb/be/apis/notify/README.md')
+    void r
   })
 })
