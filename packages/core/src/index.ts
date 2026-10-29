@@ -37,6 +37,7 @@ export {
   gitHead,
   gitIsNewer,
   gitLastTouch,
+  gitLsFiles,
   gitSummary,
   gitUncommittedCount,
 } from './probe/vcs.js'
@@ -98,6 +99,9 @@ export { checkKbFreshness, isKbArtifact, KB_SIDE_PATHS } from './writeback/check
 export type { CheckResult, CheckStatus } from './writeback/check.js'
 export { deletedSourceFiles, planWriteback } from './writeback/index.js'
 export type { WritebackPlan } from './writeback/index.js'
+export { sanitizeDomainEvidence, refHitsRange } from './analyze/evidence.js'
+export type { EvidenceDrop } from './analyze/evidence.js'
+export type { DomainFact, DomainItem } from './model/facts.js'
 
 export { ensureScaffold } from './scaffold/index.js'
 export type { ScaffoldReport } from './scaffold/index.js'

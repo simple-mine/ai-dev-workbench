@@ -86,12 +86,31 @@ export const PageFact = z.object({
   description: z.string().default(''),
 })
 
+/** 业务域事实的可核条目：refs 里的标识符/注解原文必须能在 evidence 行号内逐字命中（证据门禁） */
+export const DomainItem = z.object({
+  id: z.string(),
+  name: z.string(),
+  detail: z.string().default(''),
+  refs: z.array(z.string()).default([]),
+  evidence: z.array(Evidence).default([]),
+})
+
+export const DomainFact = z.object({
+  id: z.string(),
+  name: z.string(),
+  area: areaEnum,
+  summary: z.string().default(''),
+  items: z.array(DomainItem).default([]),
+  evidence: z.array(Evidence).default([]),
+})
+
 export const UnitOutputSchema = z.object({
   components: z.array(ComponentFact).optional(),
   commonMethods: z.array(CommonMethodFact).optional(),
   wirings: z.array(WiringFact).optional(),
   standards: z.array(StandardFact).optional(),
   pages: z.array(PageFact).optional(),
+  domains: z.array(DomainFact).optional(),
 })
 
 export const FactsBundleSchema = z.object({
@@ -103,6 +122,7 @@ export const FactsBundleSchema = z.object({
   wirings: z.array(WiringFact).default([]),
   standards: z.array(StandardFact).default([]),
   pages: z.array(PageFact).default([]),
+  domains: z.array(DomainFact).default([]),
 })
 
 export type Evidence = z.infer<typeof Evidence>
@@ -113,6 +133,8 @@ export type EndpointFact = z.infer<typeof EndpointFact>
 export type WiringFact = z.infer<typeof WiringFact>
 export type StandardFact = z.infer<typeof StandardFact>
 export type PageFact = z.infer<typeof PageFact>
+export type DomainItem = z.infer<typeof DomainItem>
+export type DomainFact = z.infer<typeof DomainFact>
 export type UnitOutput = z.infer<typeof UnitOutputSchema>
 export type FactsBundle = z.infer<typeof FactsBundleSchema>
 export type { Area }
@@ -127,6 +149,7 @@ export function emptyBundle(project: string): FactsBundle {
     wirings: [],
     standards: [],
     pages: [],
+    domains: [],
   }
 }
 
@@ -153,25 +176,34 @@ export function mergeUnitOutput(bundle: FactsBundle, output: UnitOutput, deleted
     wirings: prune(upsert(bundle.wirings, output.wirings)),
     standards: prune(upsert(bundle.standards, output.standards)),
     pages: prune(upsert(bundle.pages, output.pages)),
+    domains: prune(upsert(bundle.domains, output.domains)),
   }
 }
 
 /** 事实条目引用的源文件（用于删除判定与 kb 指纹） */
 export function collectSources(
   fact:
-    | { sourcePaths?: string[]; clientPaths?: string[]; declaredIn?: string; evidence?: Evidence[] }
+    | { sourcePaths?: string[]; clientPaths?: string[]; declaredIn?: string; evidence?: Evidence[]; items?: { evidence?: Evidence[] }[] }
     | ComponentFact
     | CommonMethodFact
     | WiringFact
     | StandardFact
-    | PageFact,
+    | PageFact
+    | DomainFact,
 ): string[] {
   const out = new Set<string>()
-  const f = fact as { sourcePaths?: string[]; clientPaths?: string[]; declaredIn?: string; evidence?: Evidence[] }
+  const f = fact as {
+    sourcePaths?: string[]
+    clientPaths?: string[]
+    declaredIn?: string
+    evidence?: Evidence[]
+    items?: { evidence?: Evidence[] }[]
+  }
   for (const p of f.sourcePaths ?? []) out.add(p)
   for (const p of f.clientPaths ?? []) out.add(p)
   if (f.declaredIn) out.add(f.declaredIn)
   for (const e of f.evidence ?? []) if (e.file) out.add(e.file)
+  for (const item of f.items ?? []) for (const e of item.evidence ?? []) if (e.file) out.add(e.file)
   return [...out]
 }
 
@@ -237,6 +269,24 @@ export const UNIT_OUTPUT_EXAMPLE: Record<string, unknown> = {
       sourcePaths: ['fe/src/pages/UserListPage.vue'],
       componentsUsed: ['SearchBar', 'UserTable'],
       description: '用户列表页：搜索 + 表格 + 分页',
+    },
+  ],
+  domains: [
+    {
+      id: 'dom-order',
+      name: '订单域',
+      area: 'be',
+      summary: '订单创建/审核/作废的入口面与状态机（只收代码可证事实）',
+      items: [
+        {
+          id: 'dom-order-create-entry',
+          name: '订单创建入口',
+          detail: 'POST /order/create，@ApiOperation("创建订单")',
+          refs: ['/order/create', '创建订单'],
+          evidence: [{ file: 'internal/handler/order.go', lines: '20-40' }],
+        },
+      ],
+      evidence: [{ file: 'internal/handler/order.go', lines: '1-60' }],
     },
   ],
 }

@@ -4,6 +4,7 @@ import { Command } from 'commander'
 import {
   appendChangelog,
   gitAnchorCommit,
+  gitLsFiles,
   KB_SIDE_PATHS,
   checkKbFreshness,
   createDefaultCaller,
@@ -22,6 +23,7 @@ import {
   probeProject,
   renderWorklist,
   runSdkUnit,
+  sanitizeDomainEvidence,
   saveBundle,
   saveProbe,
   saveUnitOutput,
@@ -101,6 +103,16 @@ program
     console.log(`  下一步：aidp analyze --path "${root}"`)
   })
 
+/** 回写区间默认起点：git 模式（kb 已入库）取知识侧最后提交；本地模式优先 manifest.head */
+async function defaultWritebackSince(rootPath: string): Promise<string> {
+  const kbTracked = (await gitLsFiles(rootPath, ['kb'])).length > 0
+  if (!kbTracked) {
+    const manifestHead = loadManifest(rootPath).head
+    if (manifestHead) return manifestHead
+  }
+  return gitAnchorCommit(rootPath, KB_SIDE_PATHS)
+}
+
 /* -------------------------------- analyze ------------------------------- */
 
 interface AnalyzeOpts {
@@ -131,7 +143,19 @@ function mergeAndGenerate(
   },
 ): void {
   let bundle = baseBundle
-  for (const o of outputs) if (o.output) bundle = mergeUnitOutput(bundle, o.output)
+  for (const o of outputs) {
+    if (!o.output) continue
+    let output = o.output
+    if (output.domains && output.domains.length > 0) {
+      const { domains, dropped } = sanitizeDomainEvidence(rootPath, output.domains)
+      if (dropped.length > 0) {
+        console.log(`! 证据门禁丢弃 ${dropped.length} 条域事实（refs 在证据行号内不可核）：`)
+        for (const d of dropped) console.log(`    ${d.id} ${d.name}：${d.reason}`)
+      }
+      output = { ...output, domains }
+    }
+    bundle = mergeUnitOutput(bundle, output)
+  }
   const bad = outputs.filter((o) => !o.output)
   if (bad.length > 0) {
     console.log(`! ${bad.length} 个单元产出无效，已跳过：`)
@@ -143,6 +167,7 @@ function mergeAndGenerate(
     force: opts.force,
     onlyEntryIds: opts.onlyEntryIds,
     includeAgents: opts.includeAgents,
+    head: opts.head,
   })
   console.log(`  kb 生成：写入 ${report.written.length} · 不变 ${report.unchanged.length} · 保护 ${report.protected.length}${opts.dryRun ? '（dry-run，未落盘）' : ''}`)
   for (const p of report.protected) console.log(`    ! 保护 ${p.path}（${p.reason === 'curated' ? '人工润色过' : '人工文件'}）`)
@@ -200,7 +225,8 @@ program
         head: probe.git.head,
         unitTotal: units.length,
       })
-      console.log(`✓ 完成。kb 已写入 ${path.join(rootPath, 'kb')}；随项目 git 提交。`)
+      const mergedKbTracked = (await gitLsFiles(rootPath, ['kb'])).length > 0
+      console.log(`✓ 完成。kb 已写入 ${path.join(rootPath, 'kb')}${mergedKbTracked ? '；随项目 git 提交。' : '；本地模式：kb 不入库，知识基线见 kb/.manifest.json 的 head。'}`)
       return
     }
 
@@ -297,7 +323,7 @@ program
     if (!probe) die('无探测缓存；请先 aidp analyze')
 
     if (opts.merge) {
-      const since = opts.since ?? (await gitAnchorCommit(rootPath, KB_SIDE_PATHS))
+      const since = opts.since ?? (await defaultWritebackSince(rootPath))
       if (!since) die('缺少 --since（manifest 里也没有基线）')
       const plan = await planWriteback(project, rootPath, { since })
       const units = planUnitsForFiles(probe, plan.changed)
@@ -320,7 +346,7 @@ program
       return
     }
 
-    const since = opts.since ?? (await gitAnchorCommit(rootPath, KB_SIDE_PATHS))
+    const since = opts.since ?? (await defaultWritebackSince(rootPath))
     if (!since) die('缺少 --since（manifest 无基线；先 analyze 或显式传 --since <ref>）')
     const plan = await planWriteback(project, rootPath, { since })
     if (plan.changed.length === 0) {

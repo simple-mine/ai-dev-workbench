@@ -97,9 +97,17 @@ export async function gitAnchorCommit(root: string, paths: string[]): Promise<st
   return (await git(root, ['log', '-1', '--format=%H', '--', ...paths])) ?? ''
 }
 
-/** git grep：pattern（固定字符串）在这批路径下命中的文件列表 */
+/** 这批路径下 git 已跟踪的文件列表（判断知识资产是否入库用） */
+export async function gitLsFiles(root: string, paths: string[]): Promise<string[]> {
+  if (paths.length === 0) return []
+  const out = await git(root, ['ls-files', '--', ...paths])
+  if (out === null || out.trim() === '') return []
+  return out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0)
+}
+
+/** git grep：pattern（固定字符串）在这批路径下命中的文件列表（含未跟踪文件——本地模式 kb 不入库也要能被搜到） */
 export async function gitGrepFiles(root: string, pattern: string, paths: string[]): Promise<string[]> {
-  const out = await git(root, ['grep', '-l', '-F', '--', pattern, '--', ...paths])
+  const out = await git(root, ['grep', '--untracked', '-l', '-F', '--', pattern, '--', ...paths])
   if (out === null || out.trim() === '') return []
   return out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0)
 }

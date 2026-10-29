@@ -21,15 +21,25 @@
 
 **写保护**：无生成标记的人工文件默认保护（`--force` 可覆盖）；`curated: true` 永不覆盖；内容相同不重写；AGENTS.md 人工维护区（`aidp:manual-start/end`）再生成时原样保留。
 
-### 保鲜门禁（无状态）
+### 保鲜门禁（双模式）
 
 双实现同步维护：`packages/core/src/writeback/check.ts` 与 `scaffold/check-script.ts`（单文件 `.githooks/check.mjs`，随项目走，仅需 node + git）。
 
+模式按 `kb/` 是否已被 git 跟踪自动判定（2026-10-29 决策 B：知识资产可不入库，纯本地保鲜）：
+
 ```
-锚点 anchor = kb/docs/AGENTS 侧最后一次提交（git log 推导）
-变更 = git diff <anchor>（对比工作区）中排除知识侧路径（kb/docs/AGENTS/.githooks/.gitignore）
-知识相关 ⇔ 被 kb/docs 引用（git grep -F <路径>）∨ 命中启发式知识目录
-fresh ⇔ 无知识相关变更 ∨ kb 侧最后参照（'worktree' ＞ 提交号）不早于源码侧最后参照
+git 模式（kb 已入库）——无状态，一切从 git 历史推导：
+  锚点 anchor = kb/docs/AGENTS 侧最后一次提交（git log 推导）
+  变更 = git diff <anchor>（对比工作区）中排除知识侧路径（kb/docs/AGENTS/.githooks/.gitignore）
+  知识相关 ⇔ 被 kb/docs 引用（git grep --untracked -F <路径>）∨ 命中启发式知识目录
+  fresh ⇔ 无知识相关变更 ∨ kb 侧最后参照（'worktree' ＞ 提交号）不早于源码侧最后参照
+
+本地模式（kb 不入库）——有状态，知识基线 = kb/.manifest.json 的 head（生成/回写时推进）：
+  锚点 anchor = manifest.head（缺失时回落 git 锚点；两者皆无 → no-anchor）
+  知识相关判定同上（grep 含未跟踪文件，未跟踪 kb 也能被引用命中）
+  fresh ⇔ 无知识相关变更 ∨ 相关源码无未提交变更且最后提交不晚于 manifest.head
+  相关源码有未提交变更（pre-commit 时机）→ stale
+
 stale → exit 1（hook 拦截；AIDP_CHECK=warn 显式放行）
 ```
 

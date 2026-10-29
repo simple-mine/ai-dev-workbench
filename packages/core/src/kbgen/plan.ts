@@ -44,8 +44,9 @@ export function planKbEntries(project: string, bundle: FactsBundle, probe: Probe
     const commons = bundle.commonMethods.filter((c) => c.area === area)
     const wirings = bundle.wirings.filter((w) => w.area === area)
     const pages = bundle.pages.filter((p) => p.area === area)
+    const domains = bundle.domains.filter((d) => d.area === area)
 
-    if (comps.length + commons.length + wirings.length + pages.length > 0) {
+    if (comps.length + commons.length + wirings.length + pages.length + domains.length > 0) {
       entries.push({
         entryId: `area-${area}`,
         relPath: uniquePath(`kb/${area}/README.md`),
@@ -64,6 +65,10 @@ export function planKbEntries(project: string, bundle: FactsBundle, probe: Probe
     for (const w of wirings) {
       const rel = uniquePath(`kb/${area}/apis/${kebab(w.service) || w.id}/README.md`)
       entries.push({ entryId: `wiring-${w.id}`, relPath: rel, kind: 'wiring', sources: collectSources(w), factId: w.id })
+    }
+    for (const d of domains) {
+      const rel = uniquePath(`kb/${area}/domains/${sanitizeFileName(d.name, d.id)}.md`)
+      entries.push({ entryId: `domain-${d.id}`, relPath: rel, kind: 'domain', sources: collectSources(d), factId: d.id })
     }
   }
 

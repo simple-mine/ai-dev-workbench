@@ -1,9 +1,11 @@
 /**
- * 无状态保鲜门禁（单文件版，随项目 .githooks/ 走，零依赖，仅要求 node + git）。
+ * 保鲜门禁（单文件版，随项目 .githooks/ 走，零依赖，仅要求 node + git）。
  * 与 packages/core/src/writeback/check.ts 同算法——改这里必须同步改那边。
  *
- * 判定：自「kb/docs 侧最后一次知识提交」以来，
- *   知识相关源码变更（被 kb/docs 引用 或 位于启发式知识目录）未同步 → 非零退出。
+ * 双模式（按 kb/ 是否已 git 跟踪自动判定）：
+ * - git 模式（kb 已入库）：自「kb/docs 侧最后一次知识提交」以来，知识相关源码变更未同步 → 非零退出。
+ * - 本地模式（kb 不入库）：锚点取 kb/.manifest.json 的 head（生成/回写时推进）；相关源码已提交且
+ *   不晚于该基线 → 放行。
  * 知识无关变更直接放行；AIDP_CHECK=warn 显式跳过。
  */
 export const CHECK_MJS = `#!/usr/bin/env node
@@ -30,7 +32,7 @@ function isNewer(oldRef, newRef) {
   return spawnSync('git', ['merge-base', '--is-ancestor', oldRef, newRef], { cwd: root }).status === 0
 }
 function referenced(p) {
-  const r = git(['grep', '-l', '-F', '--', p, '--', 'kb', 'docs', 'AGENTS.md'])
+  const r = git(['grep', '--untracked', '-l', '-F', '--', p, '--', 'kb', 'docs', 'AGENTS.md'])
   return r !== null && r !== ''
 }
 
@@ -41,9 +43,16 @@ if (process.env.AIDP_CHECK === 'warn') {
 if (!fs.existsSync(path.join(root, 'kb'))) process.exit(0)
 const head = git(['rev-parse', 'HEAD'])
 if (head === null) process.exit(0)
-const anchor = git(['log', '-1', '--format=%H', '--', ...KB_PATHS])
+const kbTracked = (git(['ls-files', '--', 'kb']) || '') !== ''
+let manifestHead = ''
+if (!kbTracked) {
+  try {
+    manifestHead = String(JSON.parse(fs.readFileSync(path.join(root, 'kb', '.manifest.json'), 'utf8')).head || '')
+  } catch {}
+}
+const anchor = manifestHead || git(['log', '-1', '--format=%H', '--', ...KB_PATHS])
 if (!anchor) {
-  if (!quiet) console.log('[aidp] kb/docs 侧无提交历史（先提交一次 kb），跳过门禁')
+  if (!quiet) console.log('[aidp] 无知识基线（本地模式先跑一次 aidp analyze/回写），跳过门禁')
   process.exit(0)
 }
 
@@ -60,18 +69,24 @@ if (relevant.length === 0) {
   process.exit(0)
 }
 
-const kbRef = lastTouch(KB_PATHS)
-const srcRef = lastTouch(relevant.map((c) => c.p))
-const ok = kbRef === 'worktree' ? true : srcRef === 'worktree' ? false : !isNewer(kbRef, srcRef)
+let ok
+if (!kbTracked && manifestHead) {
+  const srcRef = lastTouch(relevant.map((c) => c.p))
+  ok = srcRef !== 'worktree' && (srcRef === manifestHead || isNewer(srcRef, manifestHead))
+} else {
+  const kbRef = lastTouch(KB_PATHS)
+  const srcRef = lastTouch(relevant.map((c) => c.p))
+  ok = kbRef === 'worktree' ? true : srcRef === 'worktree' ? false : !isNewer(kbRef, srcRef)
+}
 if (ok) process.exit(0)
 
 if (quiet) {
   console.error('[aidp] kb 已过期：' + relevant.length + ' 个知识相关变更未回写')
 } else {
-  console.error('[aidp] kb 已过期（自知识提交 ' + anchor.slice(0, 8) + ' 起）：')
+  console.error('[aidp] kb 已过期（自知识基线 ' + anchor.slice(0, 8) + ' 起）：')
   relevant.slice(0, 20).forEach((c) => console.error('    ' + (String(c.st).startsWith('D') ? 'D' : 'M') + ' ' + c.p))
   if (relevant.length > 20) console.error('    … 共 ' + relevant.length + ' 个')
-  console.error('  回写：更新 kb/docs 对应文档后与代码同 commit；确属无需沉淀用 AIDP_CHECK=warn 放行')
+  console.error('  回写：更新 kb/docs 对应文档（本地模式跑 aidp writeback 推进基线）；确属无需沉淀用 AIDP_CHECK=warn 放行')
 }
 process.exit(1)
 `

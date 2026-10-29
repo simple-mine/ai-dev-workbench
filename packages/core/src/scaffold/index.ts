@@ -85,7 +85,7 @@ const DOCS_SEEDS: { file: string; content: string }[] = [
 /**
  * 项目脚手架：把「保鲜门禁 + 文档体系」写进项目本身（随 git 走，零外部依赖）。
  * - .gitignore 追加 .aidp/（缓存目录不入库）
- * - .githooks/pre-commit + check.mjs：无状态门禁（node .githooks/check.mjs）
+ * - .githooks/pre-commit + check.mjs：保鲜门禁（双模式：kb 入库走 git 历史，不入库走 manifest.head）
  * - .github/workflows/kb-freshness.yml：CI 兜底
  * - docs/ 体系种子：requirements/design(+index)/process(decisions)，只建不覆盖
  */

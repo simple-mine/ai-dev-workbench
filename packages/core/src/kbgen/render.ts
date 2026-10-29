@@ -3,6 +3,7 @@ import {
   type ApiMember,
   type ComponentFact,
   type CommonMethodFact,
+  type DomainFact,
   type FactsBundle,
   type StandardFact,
   type WiringFact,
@@ -12,7 +13,7 @@ import { GENERATOR_TAG } from '../model/version.js'
 import type { ProbeReport } from '../probe/report.js'
 import { buildFrontmatter } from './frontmatter.js'
 
-export type KbKind = 'kb-root' | 'standards' | 'area-readme' | 'common' | 'component' | 'wiring' | 'agents'
+export type KbKind = 'kb-root' | 'standards' | 'area-readme' | 'common' | 'component' | 'wiring' | 'domain' | 'agents'
 
 const AREA_LABEL: Record<Area, string> = { fe: '前端', be: '后端', code: '代码' }
 
@@ -70,14 +71,17 @@ export function renderKbRoot(project: string, bundle: FactsBundle, probe: ProbeR
     const commons = bundle.commonMethods.filter((c) => c.area === area)
     const wirings = bundle.wirings.filter((w) => w.area === area)
     const pages = bundle.pages.filter((p) => p.area === area)
+    const domains = bundle.domains.filter((d) => d.area === area)
     const cells: string[] = []
+    if (domains.length > 0) cells.push(`业务域 ${domains.length} 个`)
     if (comps.length > 0) cells.push(`组件 ${comps.length} 件`)
     if (pages.length > 0) cells.push(`页面 ${pages.length} 个`)
     if (commons.length > 0) cells.push(`公共方法 ${commons.length} 个`)
     if (wirings.length > 0) cells.push(`接线 ${wirings.length} 项`)
     const entries: string[] = []
-    if (comps.length + pages.length > 0) entries.push(`kb/${area}/README.md`)
+    if (comps.length + pages.length + domains.length > 0) entries.push(`kb/${area}/README.md`)
     if (commons.length > 0) entries.push(`kb/${area}/common.md`)
+    if (domains.length > 0) entries.push(domains.map((d) => `kb/${area}/domains/${sanitizeFileName(d.name, d.id)}.md`).join(' · '))
     if (wirings.length > 0) entries.push(wirings.map((w) => `kb/${area}/apis/${kebab(w.service)}/`).join(' · '))
     lines.push(`| ${area}（${AREA_LABEL[area]}） | ${cells.join('·') || '—'} | ${entries.join(' · ') || '—'} |`)
   }
@@ -93,6 +97,7 @@ export function presentAreas(bundle: FactsBundle, probe: ProbeReport | null): Ar
   for (const w of bundle.wirings) set.add(w.area)
   for (const p of bundle.pages) set.add(p.area)
   for (const s of bundle.standards) set.add(s.area)
+  for (const d of bundle.domains) set.add(d.area)
   if (set.size === 0 && probe) for (const a of probe.areas) set.add(a)
   if (set.size === 0) set.add('code')
   return (['fe', 'be', 'code'] as Area[]).filter((a) => set.has(a))
@@ -124,18 +129,26 @@ export function renderStandards(bundle: FactsBundle): string {
   return lines.join('\n')
 }
 
-/** kb/<area>/README.md —— 区域总账（组件清单 + 页面装配公式 + 公共方法索引） */
+/** kb/<area>/README.md —— 区域总账（业务域 + 组件清单 + 页面装配公式 + 公共方法索引） */
 export function renderAreaReadme(area: Area, bundle: FactsBundle): string {
   const label = AREA_LABEL[area]
   const comps = bundle.components.filter((c) => c.area === area).sort((a, b) => a.name.localeCompare(b.name))
   const pages = bundle.pages.filter((p) => p.area === area)
   const commons = bundle.commonMethods.filter((c) => c.area === area)
+  const domains = bundle.domains.filter((d) => d.area === area)
   const lines: string[] = []
   lines.push(
-    buildFrontmatter({ tags: ['kb', 'area-readme'], description: `${label}区总账：组件 ${comps.length} 件·页面 ${pages.length} 个·公共方法 ${commons.length} 个` }),
+    buildFrontmatter({ tags: ['kb', 'area-readme'], description: `${label}区总账：业务域 ${domains.length} 个·组件 ${comps.length} 件·页面 ${pages.length} 个·公共方法 ${commons.length} 个` }),
     '',
   )
   lines.push(`# ${label}区总账`, '')
+  if (domains.length > 0) {
+    lines.push('## 业务域', '')
+    lines.push('| 业务域 | 概述 | 文档 |')
+    lines.push('|---|---|---|')
+    for (const d of domains) lines.push(`| ${d.name} | ${d.summary || '—'} | domains/${sanitizeFileName(d.name, d.id)}.md |`)
+    lines.push('')
+  }
   if (comps.length > 0) {
     lines.push('## 组件清单', '')
     lines.push('| 组件 | 职责 | 文档 |')
@@ -264,6 +277,38 @@ export function renderWiring(fact: WiringFact): string {
   }
   if (fact.evidence.length > 0) {
     lines.push('## 证据', '', ...evidenceLines(fact.evidence), '')
+  }
+  return lines.join('\n')
+}
+
+/** kb/<area>/domains/<Name>.md —— 业务域事实（全部条目过证据门禁：refs 在证据行号内逐字命中） */
+export function renderDomain(fact: DomainFact): string {
+  const label = AREA_LABEL[fact.area]
+  const lines: string[] = []
+  lines.push(
+    buildFrontmatter({
+      tags: ['kb', 'domain'],
+      description: `${fact.name} —— ${fact.summary || '业务域事实'}`,
+      extra: { 'domain-id': fact.id },
+    }),
+    '',
+  )
+  lines.push(`# 业务域：${fact.name}（${label}）`, '')
+  if (fact.summary) {
+    lines.push(fact.summary, '')
+  }
+  lines.push('> 本文档全部条目经过证据门禁：refs 标识符在所引 file:lines 内逐字可命中；只记代码可证事实，不含推断。', '')
+  lines.push('## 事实清单', '')
+  lines.push('| 事实 | 标识符（代码内可检索） | 说明 | 证据 |')
+  lines.push('|---|---|---|---|')
+  for (const item of fact.items) {
+    const ev = item.evidence.map((e) => `${e.file}${e.lines ? `:${e.lines}` : ''}`).join('；')
+    const refs = item.refs.map((r) => `\`${r}\``).join('、')
+    lines.push(`| ${item.name} | ${refs || '—'} | ${item.detail || '—'} | ${ev || '—'} |`)
+  }
+  lines.push('')
+  if (fact.evidence.length > 0) {
+    lines.push('## 域级证据', '', ...evidenceLines(fact.evidence), '')
   }
   return lines.join('\n')
 }

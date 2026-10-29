@@ -98,6 +98,7 @@ function fixtureBundle(): FactsBundle {
         description: '用户列表页',
       },
     ],
+    domains: [],
   }
 }
 

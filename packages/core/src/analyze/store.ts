@@ -8,7 +8,7 @@ import { ProbeReportSchema, type ProbeReport } from '../probe/report.js'
  *  <项目>/.aidp/bundle.json           事实包缓存
  *  <项目>/.aidp/units/<unitId>.json   分析单元产出（agent 会话写入）
  *  <项目>/.aidp/worklists/<ts>-<reason>.md
- *  <项目>/kb/.manifest.json           kb 台账（含解析基线，随 git 提交；.aidp/ 整体 gitignore）
+ *  <项目>/kb/.manifest.json           kb 台账（entries 登记索引 + head 知识基线；本地模式 kb 不入库，head 供门禁推导；.aidp/ 整体 gitignore）
  */
 
 const AIDP_DIR = '.aidp'

@@ -21,6 +21,7 @@ import {
   renderAreaReadme,
   renderCommon,
   renderComponent,
+  renderDomain,
   renderKbRoot,
   renderStandards,
   renderWiring,
@@ -53,6 +54,8 @@ export interface GenerateOptions {
   onlyEntryIds?: Set<string>
   /** 是否处理 AGENTS.md（回写场景默认不动） */
   includeAgents?: boolean
+  /** 本次生成对应的源码 HEAD：写入 manifest.head，本地模式（kb 不入库）门禁以此为知识基线 */
+  head?: string
 }
 
 export interface ProtectedFile {
@@ -93,6 +96,10 @@ function renderEntry(
     case 'wiring': {
       const fact = bundle.wirings.find((w) => `wiring-${w.id}` === entry.entryId)
       return fact ? renderWiring(fact) : `<!-- 接线事实缺失：${entry.entryId} -->\n`
+    }
+    case 'domain': {
+      const fact = bundle.domains.find((d) => `domain-${d.id}` === entry.entryId)
+      return fact ? renderDomain(fact) : `<!-- 业务域事实缺失：${entry.entryId} -->\n`
     }
     default:
       return ''
@@ -225,6 +232,7 @@ export function generateKb(
     version: 1,
     project,
     updatedAt: new Date().toISOString(),
+    head: opts.head ?? old.head,
     entries: nextEntries.sort((a, b) => a.path.localeCompare(b.path)),
   }
   if (!opts.dryRun) saveManifest(projectRoot, manifest)

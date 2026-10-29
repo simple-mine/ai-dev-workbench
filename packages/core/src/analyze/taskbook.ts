@@ -38,9 +38,10 @@ export function renderTaskbook(unit: AnalysisUnit, ctx: TaskbookContext): string
   lines.push('- 硬性纪律：')
   lines.push('  1. 每条事实必须带 `evidence`（`file` 用上表相对路径，`lines` 用 "起-止" 行号）')
   lines.push('  2. 只依据取证文件内容，不臆造、不推测；宁可少报，不可错报')
-  lines.push('  3. `name`/`id` 用代码里的真实标识符；id 前缀按目标列出的规则（comp-/cm-/wiring-/std-/page-）')
+  lines.push('  3. `name`/`id` 用代码里的真实标识符；id 前缀按目标列出的规则（comp-/cm-/wiring-/std-/page-/dom-）')
   lines.push('  4. 描述用中文，标识符/签名保持原样')
   lines.push('  5. area 只能取 fe | be | code')
+  lines.push('  6. domains 每条 item 必须带 refs（代码里真实存在、且能在 evidence 所引行号内逐字命中的标识符/路径/注解原文）；merge 时机器校验，命中不了的条目直接丢弃')
   lines.push('')
   return lines.join('\n')
 }

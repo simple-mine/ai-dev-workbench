@@ -12,6 +12,7 @@ import {
   planUnitsWithFiles,
   probeProject,
   renderWorklist,
+  sanitizeDomainEvidence,
   saveProbe,
   scanFleet,
   findCandidates,
@@ -168,9 +169,27 @@ export function createApp(): Hono {
     if (valid.length === 0) return c.json({ error: '没有任何有效单元产出；先把工作单执行完（.aidp/units/*.json）' }, 400)
     const project = path.basename(root).toLowerCase()
     let merged = loadBundle(root, project)
-    for (const l of valid) if (l.output) merged = mergeUnitOutput(merged, l.output)
+    const evidenceDropped: { id: string; name: string; reason: string }[] = []
+    for (const l of valid) {
+      if (!l.output) continue
+      let output = l.output
+      if (output.domains && output.domains.length > 0) {
+        const { domains, dropped } = sanitizeDomainEvidence(root, output.domains)
+        evidenceDropped.push(...dropped)
+        output = { ...output, domains }
+      }
+      merged = mergeUnitOutput(merged, output)
+    }
     const report = generateKb(root, project, merged, probe, {})
-    return c.json({ ok: true, valid: valid.length, total: units.length, written: report.written.length, unchanged: report.unchanged.length, protected: report.protected.length })
+    return c.json({
+      ok: true,
+      valid: valid.length,
+      total: units.length,
+      written: report.written.length,
+      unchanged: report.unchanged.length,
+      protected: report.protected.length,
+      evidenceDropped,
+    })
   })
 
   return app

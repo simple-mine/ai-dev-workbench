@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { gitAnchorCommit, gitChangedSince, gitGrepFiles, gitHead, gitIsNewer, gitLastTouch, type ChangedFile } from '../probe/vcs.js'
+import { loadManifest } from '../kbgen/manifest.js'
+import { gitAnchorCommit, gitChangedSince, gitGrepFiles, gitHead, gitIsNewer, gitLastTouch, gitLsFiles, type ChangedFile } from '../probe/vcs.js'
 
 export type CheckStatus = 'fresh' | 'stale' | 'no-kb' | 'no-anchor' | 'not-a-repo'
 
@@ -36,11 +37,13 @@ export function isKbArtifact(p: string): boolean {
 }
 
 /**
- * kb 保鲜门禁（无状态：不依赖 manifest/基线，一切从 kb 文档本体 + git 历史推导）。
- * 与 scaffold/check-script.ts 的单文件版同算法——改这里必须同步改那边。
+ * kb 保鲜门禁。与 scaffold/check-script.ts 的单文件版同算法——改这里必须同步改那边。
  *
- * 锚点 = kb/docs 侧最后一次提交；知识相关性 = 文件被 kb/docs 引用（git grep）或位于启发式知识目录；
- * 同步判定 = kb 侧最后变更不早于知识相关源码的最后变更（工作区未提交变更视为最新）。
+ * 双模式（按 kb/ 是否已 git 跟踪自动判定）：
+ * - git 模式（kb 已入库）：锚点 = kb/docs 侧最后一次提交；知识相关性 = 文件被 kb/docs 引用（git grep）
+ *   或位于启发式知识目录；同步判定 = kb 侧最后变更不早于知识相关源码的最后变更（工作区未提交变更视为最新）。
+ * - 本地模式（kb 不入库，决策 B）：锚点 = manifest.head（生成/回写时记录的源码 HEAD）；
+ *   相关性 grep 含未跟踪文件；同步判定 = 相关源码的最后提交不晚于 manifest.head 且工作区无未提交相关变更。
  */
 export async function checkKbFreshness(projectRoot: string): Promise<CheckResult> {
   const head = await gitHead(projectRoot)
@@ -58,13 +61,15 @@ export async function checkKbFreshness(projectRoot: string): Promise<CheckResult
   }
   if (!existsSync(path.join(projectRoot, 'kb'))) return { ...base, status: 'no-kb' }
   if (head === '') return { ...base, status: 'not-a-repo' }
-  const anchor = await gitAnchorCommit(projectRoot, KB_SIDE_PATHS)
+  const kbTracked = (await gitLsFiles(projectRoot, ['kb'])).length > 0
+  const manifestHead = kbTracked ? '' : loadManifest(projectRoot).head
+  const anchor = manifestHead || (await gitAnchorCommit(projectRoot, KB_SIDE_PATHS))
   if (!anchor) return { ...base, status: 'no-anchor' }
 
   const all = await gitChangedSince(projectRoot, anchor)
   const sourceChanged = all.filter((c) => !isKbArtifact(c.path))
   if (sourceChanged.length === 0) {
-    return { ...base, anchor, sourceChanged, relevant: [], irrelevantCount: 0, kbRef: 'worktree', srcRef: '', status: 'fresh' }
+    return { ...base, anchor, sourceChanged, relevant: [], irrelevantCount: 0, kbRef: manifestHead ? anchor : 'worktree', srcRef: '', status: 'fresh' }
   }
 
   const relevantSet = new Set<string>()
@@ -79,7 +84,15 @@ export async function checkKbFreshness(projectRoot: string): Promise<CheckResult
   const relevant = sourceChanged.filter((c) => relevantSet.has(c.path) || HEURISTIC_DIR_RE.test(c.path))
   const irrelevantCount = sourceChanged.length - relevant.length
   if (relevant.length === 0) {
-    return { ...base, anchor, sourceChanged, relevant, irrelevantCount, kbRef: 'worktree', srcRef: '', status: 'fresh' }
+    return { ...base, anchor, sourceChanged, relevant, irrelevantCount, kbRef: manifestHead ? anchor : 'worktree', srcRef: '', status: 'fresh' }
+  }
+
+  // 本地模式：知识位 = manifest.head；相关源码已提交且不晚于它 → fresh
+  if (!kbTracked && manifestHead) {
+    const srcRef = await gitLastTouch(projectRoot, relevant.map((c) => c.path).slice(0, 100))
+    if (srcRef === 'worktree') return { ...base, anchor, sourceChanged, relevant, irrelevantCount, kbRef: anchor, srcRef, status: 'stale' }
+    const fresh = srcRef === manifestHead || (await gitIsNewer(projectRoot, srcRef, manifestHead))
+    return { ...base, anchor, sourceChanged, relevant, irrelevantCount, kbRef: anchor, srcRef, status: fresh ? 'fresh' : 'stale' }
   }
 
   const kbRef = await gitLastTouch(projectRoot, KB_SIDE_PATHS)

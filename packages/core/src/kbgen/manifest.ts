@@ -8,8 +8,10 @@ export const MANIFEST_REL = 'kb/.manifest.json'
 export const CHANGELOG_REL = 'kb/.changelog.md'
 
 /**
- * kb 台账（纯元数据，无状态推导所需的一切都在 kb 文档本体 + git 历史里）：
- * entries 只作 id→path 的登记索引（供 scan 计数与回写映射加速），不含指纹与基线。
+ * kb 台账：
+ * entries 只作 id→path 的登记索引（供 scan 计数与回写映射加速），不含指纹。
+ * head 为知识基线（最后一次生成/回写对应的源码 HEAD）：仅本地模式（kb 不入库）参与门禁推导，
+ * git 模式（kb 已提交）的锚点仍从 git 历史推导。
  */
 export const KbManifestEntry = z.object({
   id: z.string(),
@@ -24,6 +26,7 @@ export const KbManifestSchema = z.object({
   version: z.literal(1),
   project: z.string().default(''),
   updatedAt: z.string(),
+  head: z.string().default(''),
   entries: z.array(KbManifestEntry).default([]),
 })
 
@@ -32,7 +35,7 @@ export type KbManifest = z.infer<typeof KbManifestSchema>
 
 export function loadManifest(projectRoot: string): KbManifest {
   const file = path.join(projectRoot, MANIFEST_REL)
-  if (!existsSync(file)) return { version: 1, project: '', updatedAt: '', entries: [] }
+  if (!existsSync(file)) return { version: 1, project: '', updatedAt: '', head: '', entries: [] }
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
     const rawEntries = Array.isArray(raw.entries) ? (raw.entries as Record<string, unknown>[]) : []
@@ -40,6 +43,7 @@ export function loadManifest(projectRoot: string): KbManifest {
       version: 1,
       project: (raw.project as string) ?? '',
       updatedAt: (raw.updatedAt as string) ?? '',
+      head: String(raw.head ?? ''),
       entries: rawEntries.map((e) => ({
         id: String(e.id ?? ''),
         path: String(e.path ?? ''),
@@ -50,7 +54,7 @@ export function loadManifest(projectRoot: string): KbManifest {
       })),
     })
   } catch {
-    return { version: 1, project: '', updatedAt: '', entries: [] }
+    return { version: 1, project: '', updatedAt: '', head: '', entries: [] }
   }
 }
 

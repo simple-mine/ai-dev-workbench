@@ -53,6 +53,7 @@ function facts() {
     ],
     standards: [],
     pages: [],
+    domains: [],
   }
 }
 
@@ -135,5 +136,63 @@ describe('kb 保鲜门禁（无状态：kb 文档本体 + git 历史推导）', 
     await git(tmpRoot, 'add', '-A')
     await git(tmpRoot, 'commit', '-m', 'code + design doc')
     expect((await checkKbFreshness(tmpRoot)).status).toBe('fresh')
+  })
+})
+
+describe('kb 保鲜门禁（本地模式：kb 不入库，manifest.head 为知识基线）', () => {
+  const localRoot = copyFixtureToTmp('pure-backend-go')
+  afterAll(() => void localRoot)
+
+  /** 额外登记 main.go（非启发式目录）作为公共方法，验证未跟踪 kb 的引用也能被 grep 到 */
+  function localFacts() {
+    const base = facts()
+    return {
+      ...base,
+      commonMethods: [
+        ...base.commonMethods,
+        {
+          id: 'cm-main-entry',
+          name: 'RunMain',
+          signature: 'func main()',
+          declaredIn: 'main.go',
+          area: 'be' as const,
+          purpose: '入口',
+          evidence: [{ file: 'main.go', lines: '1-5' }],
+        },
+      ],
+    }
+  }
+
+  it('kb 未跟踪 + manifest.head：基线后无变更 → fresh；源码提交领先 → stale（未跟踪 kb 引用仍算相关）；基线推进 → fresh；未提交源码 → stale', async () => {
+    await git(localRoot, 'init', '-b', 'main')
+    await git(localRoot, 'config', 'user.email', 't@t.local')
+    await git(localRoot, 'config', 'user.name', 't')
+    await git(localRoot, 'config', 'core.autocrlf', 'false')
+    await git(localRoot, 'add', '-A')
+    await git(localRoot, 'commit', '-m', 'init')
+
+    // 生成 kb 但保持未跟踪（不 git add），基线 = 当前 HEAD
+    generateKb(localRoot, 'budget-notify', localFacts(), null, { head: await head(localRoot) })
+    let r = await checkKbFreshness(localRoot)
+    expect(r.status).toBe('fresh')
+    expect(r.anchor).toBe(await head(localRoot))
+
+    // 源码提交领先基线 → stale；main.go 不在启发式目录，仅因被未跟踪 kb 引用而相关（--untracked grep 生效）
+    appendFileSync(path.join(localRoot, 'main.go'), '\n// changed local 1\n')
+    await git(localRoot, 'add', 'main.go')
+    await git(localRoot, 'commit', '-m', 'code only local')
+    r = await checkKbFreshness(localRoot)
+    expect(r.status).toBe('stale')
+    expect(r.relevant.map((c) => c.path)).toContain('main.go')
+
+    // 回写再生成推进基线到新 HEAD → fresh
+    generateKb(localRoot, 'budget-notify', localFacts(), null, { head: await head(localRoot) })
+    r = await checkKbFreshness(localRoot)
+    expect(r.status).toBe('fresh')
+
+    // 未提交源码（pre-commit 时机）→ stale
+    appendFileSync(path.join(localRoot, 'main.go'), '\n// uncommitted local\n')
+    r = await checkKbFreshness(localRoot)
+    expect(r.status).toBe('stale')
   })
 })
