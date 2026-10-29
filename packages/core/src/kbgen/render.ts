@@ -18,8 +18,24 @@ export type KbKind = 'kb-root' | 'standards' | 'area-readme' | 'common' | 'compo
 const AREA_LABEL: Record<Area, string> = { fe: '前端', be: '后端', code: '代码' }
 
 export function sanitizeFileName(name: string, fallback: string): string {
-  const cleaned = name.replace(/[^\w.\-]+/g, '-').replace(/^-+|-+$/g, '')
-  return cleaned.length > 0 ? cleaned : fallback
+  const clean = (s: string): string =>
+    s
+      .replace(/[\s_]+/g, '-')
+      .replace(/[^\w.\-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-+|-+$/g, '')
+  const cleaned = clean(name)
+  if (cleaned.length > 0) return cleaned
+  // 中文等不可作文件名的名称回退到稳定 id；两者皆空时给兜底
+  return clean(fallback) || 'doc'
+}
+
+/** entryId → 计划落盘路径（planKbEntries 产物）。README/AGENTS 链接一律取自此映射，与实际写盘路径同源，禁止另行重算文件名 */
+export type KbPathMap = Map<string, string>
+
+/** 计划路径 kb/<area>/a/b.md → 区级 README 里的相对链接 a/b.md */
+function linkInArea(relPath: string): string {
+  return relPath.replace(/^kb\/[^/]+\//, '')
 }
 
 export function kebab(name: string): string {
@@ -35,7 +51,7 @@ function evidenceLines(files: { file: string; lines?: string; note?: string }[],
 }
 
 /** kb/README.md —— 总账与导航 */
-export function renderKbRoot(project: string, bundle: FactsBundle, probe: ProbeReport | null): string {
+export function renderKbRoot(project: string, bundle: FactsBundle, probe: ProbeReport | null, paths?: KbPathMap): string {
   const areas = presentAreas(bundle, probe)
   const lines: string[] = []
   lines.push(
@@ -81,8 +97,16 @@ export function renderKbRoot(project: string, bundle: FactsBundle, probe: ProbeR
     const entries: string[] = []
     if (comps.length + pages.length + domains.length > 0) entries.push(`kb/${area}/README.md`)
     if (commons.length > 0) entries.push(`kb/${area}/common.md`)
-    if (domains.length > 0) entries.push(domains.map((d) => `kb/${area}/domains/${sanitizeFileName(d.name, d.id)}.md`).join(' · '))
-    if (wirings.length > 0) entries.push(wirings.map((w) => `kb/${area}/apis/${kebab(w.service)}/`).join(' · '))
+    if (domains.length > 0)
+      entries.push(
+        domains.map((d) => paths?.get(`domain-${d.id}`) ?? `kb/${area}/domains/${sanitizeFileName(d.name, d.id)}.md`).join(' · '),
+      )
+    if (wirings.length > 0)
+      entries.push(
+        wirings
+          .map((w) => (paths?.get(`wiring-${w.id}`) ?? `kb/${area}/apis/${kebab(w.service) || w.id}/README.md`).replace(/\/README\.md$/, '/'))
+          .join(' · '),
+      )
     lines.push(`| ${area}（${AREA_LABEL[area]}） | ${cells.join('·') || '—'} | ${entries.join(' · ') || '—'} |`)
   }
   if (bundle.standards.length > 0) lines.push(`| 全局 | 编码规范 ${bundle.standards.length} 条 | kb/standards.md |`)
@@ -130,7 +154,7 @@ export function renderStandards(bundle: FactsBundle): string {
 }
 
 /** kb/<area>/README.md —— 区域总账（业务域 + 组件清单 + 页面装配公式 + 公共方法索引） */
-export function renderAreaReadme(area: Area, bundle: FactsBundle): string {
+export function renderAreaReadme(area: Area, bundle: FactsBundle, paths?: KbPathMap): string {
   const label = AREA_LABEL[area]
   const comps = bundle.components.filter((c) => c.area === area).sort((a, b) => a.name.localeCompare(b.name))
   const pages = bundle.pages.filter((p) => p.area === area)
@@ -146,14 +170,20 @@ export function renderAreaReadme(area: Area, bundle: FactsBundle): string {
     lines.push('## 业务域', '')
     lines.push('| 业务域 | 概述 | 文档 |')
     lines.push('|---|---|---|')
-    for (const d of domains) lines.push(`| ${d.name} | ${d.summary || '—'} | domains/${sanitizeFileName(d.name, d.id)}.md |`)
+    for (const d of domains) {
+      const link = paths?.get(`domain-${d.id}`) ?? `domains/${sanitizeFileName(d.name, d.id)}.md`
+      lines.push(`| ${d.name} | ${d.summary || '—'} | ${linkInArea(link)} |`)
+    }
     lines.push('')
   }
   if (comps.length > 0) {
     lines.push('## 组件清单', '')
     lines.push('| 组件 | 职责 | 文档 |')
     lines.push('|---|---|---|')
-    for (const c of comps) lines.push(`| ${c.name} | ${c.description || '—'} | components/${sanitizeFileName(c.name, c.id)}.md |`)
+    for (const c of comps) {
+      const link = paths?.get(`component-${c.id}`) ?? `components/${sanitizeFileName(c.name, c.id)}.md`
+      lines.push(`| ${c.name} | ${c.description || '—'} | ${linkInArea(link)} |`)
+    }
     lines.push('')
   }
   if (pages.length > 0) {
@@ -338,6 +368,7 @@ export function renderAgentsMd(
   bundle: FactsBundle,
   probe: ProbeReport | null,
   opts: AgentsRenderOptions = {},
+  paths?: KbPathMap,
 ): string {
   const lines: string[] = []
   lines.push(`<!-- ${AGENTS_GENERATED_MARK} @ ${GENERATOR_TAG} -->`)
@@ -368,7 +399,10 @@ export function renderAgentsMd(
   const wirings = bundle.wirings
   if (wirings.length > 0) {
     lines.push('4. 外部服务接线（改到谁先读谁，禁止翻外部平台源码）：')
-    for (const w of wirings) lines.push(`   - ${w.service} → kb/${w.area}/apis/${kebab(w.service)}/README.md`)
+    for (const w of wirings) {
+      const rel = paths?.get(`wiring-${w.id}`) ?? `kb/${w.area}/apis/${kebab(w.service) || w.id}/README.md`
+      lines.push(`   - ${w.service} → ${rel}`)
+    }
   }
   lines.push('')
 
@@ -442,12 +476,12 @@ export function extractAgentsManualBlock(content: string): string | undefined {
 }
 
 /** AGENTS-kb-append.md（已有人工 AGENTS.md 时的追加建议稿） */
-export function renderAgentsAppend(project: string, bundle: FactsBundle): string {
+export function renderAgentsAppend(project: string, bundle: FactsBundle, paths?: KbPathMap): string {
   const lines: string[] = []
   lines.push(`# AGENTS.md 追加建议（${project} 已有人工 AGENTS.md，以下段落请人工合并，aidp 不直接覆盖）`, '')
   lines.push('')
   lines.push('```markdown')
-  lines.push(renderAgentsMd(project, bundle, null))
+  lines.push(renderAgentsMd(project, bundle, null, {}, paths))
   lines.push('```')
   lines.push('')
   return lines.join('\n')

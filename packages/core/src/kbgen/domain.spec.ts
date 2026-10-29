@@ -82,3 +82,61 @@ describe('domains → kb 规划与渲染', () => {
     expect(md).toContain('## 域级证据')
   })
 })
+
+describe('中文域名含下划线时：文件名回退 domain-id，README 链接与落盘同源', () => {
+  const root2 = mkdtempSync(path.join(tmpdir(), 'aidp-domain-kb-collision-'))
+  afterAll(() => void root2)
+
+  function collideBundle(): FactsBundle {
+    const b = emptyBundle('quota-svc')
+    const mk = (id: string, name: string) => ({
+      id,
+      name,
+      area: 'be' as const,
+      summary: `${name} 摘要`,
+      items: [
+        {
+          id: `${id}-fact`,
+          name: '示例事实',
+          detail: 'demo',
+          refs: ['QUOTA_EXEC_KEY'],
+          evidence: [{ file: 'QuotaCaverController.java', lines: '10-20' }],
+        },
+      ],
+      evidence: [{ file: 'QuotaCaverController.java', lines: '10-20' }],
+    })
+    // 三个中文 @menu 名清洗后都会塌缩：修复前分别落到 _.md/_.md-2/_.md-3，且 README 三行链接全指 _.md
+    b.domains = [
+      mk('dom-quota-common', '指标额度_通用'),
+      mk('dom-bgt-info', '指标额度_指标文号'),
+      mk('dom-quota-payment', '指标额度_使用'),
+    ]
+    return b
+  }
+
+  it('planKbEntries：塌缩名各自回退到 domain-id，路径互不冲突', () => {
+    const entries = planKbEntries('quota-svc', collideBundle(), probe)
+    const rels = entries.filter((e) => e.kind === 'domain').map((e) => e.relPath)
+    expect(rels).toEqual([
+      'kb/be/domains/dom-quota-common.md',
+      'kb/be/domains/dom-bgt-info.md',
+      'kb/be/domains/dom-quota-payment.md',
+    ])
+  })
+
+  it('generateKb：三份域文档分别落盘，区域/根 README 链接逐条指向真实文件', () => {
+    const report = generateKb(root2, 'quota-svc', collideBundle(), probe, {})
+    for (const rel of ['kb/be/domains/dom-quota-common.md', 'kb/be/domains/dom-bgt-info.md', 'kb/be/domains/dom-quota-payment.md']) {
+      expect(report.written).toContain(rel)
+      expect(existsSync(path.join(root2, rel)), rel).toBe(true)
+    }
+    const areaReadme = readFileSync(path.join(root2, 'kb/be/README.md'), 'utf8')
+    expect(areaReadme).toContain('domains/dom-bgt-info.md')
+    expect(areaReadme).toContain('domains/dom-quota-payment.md')
+    expect(areaReadme).toContain('domains/dom-quota-common.md')
+    expect(areaReadme).not.toContain('_.md')
+    const rootReadme = readFileSync(path.join(root2, 'kb/README.md'), 'utf8')
+    expect(rootReadme).toContain('kb/be/domains/dom-bgt-info.md')
+    expect(rootReadme).not.toContain('_.md')
+  })
+})

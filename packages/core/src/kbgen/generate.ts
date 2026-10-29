@@ -11,7 +11,10 @@ import {
   type KbManifest,
   type KbManifestEntry,
 } from './manifest.js'
-import { planKbEntries, type PlannedKbEntry } from './plan.js'
+import {
+  planKbEntries,
+  type PlannedKbEntry,
+} from './plan.js'
 import {
   AGENTS_GENERATED_MARK,
   AGENTS_MANUAL_BEGIN,
@@ -26,6 +29,7 @@ import {
   renderStandards,
   renderWiring,
   type KbKind,
+  type KbPathMap,
 } from './render.js'
 
 function emptyProbe(projectRoot: string): ProbeReport {
@@ -77,14 +81,15 @@ function renderEntry(
   project: string,
   bundle: FactsBundle,
   probe: ProbeReport | null,
+  paths: KbPathMap,
 ): string {
   switch (entry.kind) {
     case 'kb-root':
-      return renderKbRoot(project, bundle, probe)
+      return renderKbRoot(project, bundle, probe, paths)
     case 'standards':
       return renderStandards(bundle)
     case 'area-readme':
-      return renderAreaReadme(entry.entryId.replace(/^area-/, '') as 'fe' | 'be' | 'code', bundle)
+      return renderAreaReadme(entry.entryId.replace(/^area-/, '') as 'fe' | 'be' | 'code', bundle, paths)
     case 'common': {
       const area = entry.entryId.replace(/^common-/, '') as 'fe' | 'be' | 'code'
       return renderCommon(area, bundle.commonMethods.filter((m) => m.area === area))
@@ -121,6 +126,8 @@ export function generateKb(
 ): GenerateReport {
   const only = opts.onlyEntryIds ?? null
   const all = planKbEntries(project, bundle, probe)
+  // 链接与落盘同源：即使 only 定向刷新，索引页也要拿到全量条目的计划路径
+  const paths: KbPathMap = new Map(all.map((e) => [e.entryId, e.relPath]))
   const planned = all.filter(
     (e) =>
       !only ||
@@ -140,7 +147,7 @@ export function generateKb(
   for (const entry of planned) {
     const relPath = entry.relPath
     const abs = path.join(projectRoot, relPath)
-    const content = renderEntry(entry, project, bundle, probe)
+    const content = renderEntry(entry, project, bundle, probe, paths)
     let action: 'write' | 'unchanged' | 'protected' = 'write'
 
     if (existsSync(abs)) {
@@ -192,7 +199,7 @@ export function generateKb(
     const agentsAbs = path.join(projectRoot, 'AGENTS.md')
     const gates = detectGates(projectRoot, probe ?? emptyProbe(projectRoot))
     const agentsContent = (manualBlock?: string) =>
-      renderAgentsMd(project, bundle, probe, { gates, manualBlock })
+      renderAgentsMd(project, bundle, probe, { gates, manualBlock }, paths)
     if (!existsSync(agentsAbs)) {
       if (!opts.dryRun) writeFileSync(agentsAbs, agentsContent(), 'utf8')
       written.push('AGENTS.md')
@@ -218,7 +225,7 @@ export function generateKb(
         // 人工 AGENTS.md：不覆盖，给追加建议稿
         const appendRel = 'AGENTS-kb-append.md'
         const appendAbs = path.join(projectRoot, appendRel)
-        const appendContent = renderAgentsAppend(project, bundle)
+        const appendContent = renderAgentsAppend(project, bundle, paths)
         if (!existsSync(appendAbs) || readFileSync(appendAbs, 'utf8') !== appendContent) {
           if (!opts.dryRun) writeFileSync(appendAbs, appendContent, 'utf8')
           written.push(appendRel)
