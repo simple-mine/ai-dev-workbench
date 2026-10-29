@@ -106,5 +106,16 @@ export type { DomainFact, DomainItem } from './model/facts.js'
 export { ensureScaffold } from './scaffold/index.js'
 export type { ScaffoldReport } from './scaffold/index.js'
 
-export { findCandidates, scanFleet } from './scan/index.js'
+export { findCandidates, scanFleet, isProjectDir } from './scan/index.js'
 export type { CandidateProject, FleetProject } from './scan/index.js'
+
+export {
+  WORKSPACE_AGENTS_MARK,
+  detectWorkspace,
+  describeWorkspace,
+  ensureWorkspaceAgents,
+  groupWorkspaces,
+  renderWorkspaceAgents,
+  sharedNamePrefix,
+} from './workspace/index.js'
+export type { WorkspaceAgentsReport, WorkspaceGroup, WorkspaceInfo, WorkspaceProject } from './workspace/index.js'

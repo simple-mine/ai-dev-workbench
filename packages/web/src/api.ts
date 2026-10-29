@@ -15,6 +15,12 @@ export interface CandidateProject {
   markers: string[]
 }
 
+export interface WorkspaceGroup {
+  root: string
+  name: string
+  projectRoots: string[]
+}
+
 export interface ProbeInfo {
   areas: string[]
   languages: { lang: string; files: number; share: number }[]
@@ -46,7 +52,13 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const getRoots = () => api<{ roots: string[] }>('/api/roots')
 export const getFleet = (root: string) =>
-  api<{ root: string; fleet: FleetProject[]; candidates: CandidateProject[] }>(`/api/fleet?root=${encodeURIComponent(root)}`)
+  api<{ root: string; fleet: FleetProject[]; candidates: CandidateProject[]; workspaces: WorkspaceGroup[] }>(`/api/fleet?root=${encodeURIComponent(root)}`)
+
+export const postWorkspace = (path: string) =>
+  api<{ ok: boolean; agents: string; message: string; file: string; workspace: { name: string; projects: { dir: string; onboarded: boolean }[] } }>('/api/workspace', {
+    method: 'POST',
+    body: JSON.stringify({ path }),
+  })
 export const getProject = (path: string) => api<ProjectDetail>(`/api/project?path=${encodeURIComponent(path)}`)
 export const getFile = (path: string) => api<{ path: string; content: string }>(`/api/file?path=${encodeURIComponent(path)}`)
 export const postInit = (path: string) => api<{ ok: boolean; scaffold: Record<string, string> }>('/api/init', { method: 'POST', body: JSON.stringify({ path }) })

@@ -1,0 +1,115 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { detectWorkspace, ensureWorkspaceAgents, groupWorkspaces, renderWorkspaceAgents, sharedNamePrefix } from './index.js'
+
+const base = mkdtempSync(path.join(tmpdir(), 'aidp-workspace-'))
+afterAll(() => rmSync(base, { recursive: true, force: true }))
+
+function makeDir(rel: string, files: string[] = []): string {
+  const abs = path.join(base, rel)
+  mkdirSync(abs, { recursive: true })
+  for (const f of files) {
+    const target = path.join(abs, f)
+    mkdirSync(path.dirname(target), { recursive: true })
+    writeFileSync(target, '\n')
+  }
+  return abs
+}
+
+describe('工作区探测（detectWorkspace）', () => {
+  it('目录下 ≥2 个独立项目 → 工作区；单项目/自身是项目 → 不是', async () => {
+    const ws = makeDir('group-a', [])
+    makeDir(path.join('group-a', 'svc-be'), ['pom.xml', path.join('.git', 'config')])
+    makeDir(path.join('group-a', 'web-fe'), [path.join('.git', 'config'), 'src/main/x.js'])
+    const single = makeDir('group-b', [])
+    makeDir(path.join('group-b', 'only-one'), ['go.mod'])
+    const projectRoot = makeDir('plain-project', ['package.json'])
+
+    const detected = detectWorkspace(ws)
+    expect(detected?.projects.map((p) => p.dir)).toEqual(['svc-be', 'web-fe'])
+    expect(detectWorkspace(single)).toBeNull()
+    expect(detectWorkspace(projectRoot)).toBeNull()
+  })
+
+  it('已接入（kb）与未接入混排：onboarded 标记正确，渲染含状态表', () => {
+    const ws = makeDir('group-c', [])
+    makeDir(path.join('group-c', 'old-svc'), ['go.mod', path.join('kb', '.manifest.json')])
+    makeDir(path.join('group-c', 'new-web'), ['package.json'])
+    const detected = detectWorkspace(ws)
+    expect(detected?.projects.find((p) => p.dir === 'old-svc')?.onboarded).toBe(true)
+    expect(detected?.projects.find((p) => p.dir === 'new-web')?.onboarded).toBe(false)
+    const md = renderWorkspaceAgents(detected!)
+    expect(md).toContain('group-c 工作区（2 个独立仓库）')
+    expect(md).toContain('`old-svc/`')
+    expect(md).toContain('未接入')
+    expect(md).toContain('git -C')
+  })
+})
+
+describe('工作区路由生成（ensureWorkspaceAgents）', () => {
+  it('无 AGENTS.md → created；重复执行 → unchanged；人工文件 → protected，--force 可覆盖', async () => {
+    const ws = makeDir('group-d', [])
+    makeDir(path.join('group-d', 'be'), ['pom.xml'])
+    makeDir(path.join('group-d', 'fe'), ['package.json'])
+
+    const first = await ensureWorkspaceAgents(ws)
+    expect(first?.action).toBe('created')
+    const again = await ensureWorkspaceAgents(ws)
+    expect(again?.action).toBe('unchanged')
+
+    const manual = path.join(ws, 'AGENTS.md')
+    writeFileSync(manual, '# 人工写的说明\n', 'utf8')
+    const protectedRun = await ensureWorkspaceAgents(ws)
+    expect(protectedRun?.action).toBe('protected')
+    const forced = await ensureWorkspaceAgents(ws, { force: true })
+    expect(forced?.action).toBe('updated')
+  })
+
+  it('不是工作区 → null', async () => {
+    const plain = makeDir('group-e/not-ws', [])
+    makeDir(path.join('group-e/not-ws', 'solo'), ['go.mod'])
+    expect(await ensureWorkspaceAgents(plain)).toBeNull()
+  })
+})
+
+describe('工作区分组（groupWorkspaces）', () => {
+  it('中间层目录：同父 ≥2 项目聚成组；父自身是项目（monorepo）排除', () => {
+    const scanRoot = makeDir('scan-root', [])
+    const wsChildA = makeDir(path.join('scan-root', 'ws1', 'proj-a'), ['go.mod'])
+    const wsChildB = makeDir(path.join('scan-root', 'ws1', 'proj-b'), ['package.json'])
+    const topProject = makeDir(path.join('scan-root', 'top'), ['go.mod'])
+    const monoInner = makeDir(path.join('scan-root', 'mono', 'inner'), ['package.json'])
+    makeDir('scan-root/mono', ['pom.xml']) // mono 自身是项目 → 不算工作区
+
+    const groups = groupWorkspaces(scanRoot, [wsChildA, wsChildB, topProject, monoInner])
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.name).toBe('ws1')
+    expect(groups[0]?.projectRoots.sort()).toEqual([wsChildA, wsChildB].sort())
+  })
+
+  it('扫描根直接子项目：共享业务前缀才聚组（存放区不误聚）', () => {
+    const scanRoot = makeDir('scan-root2', [])
+    makeDir(path.join('scan-root2', 'monitor-dtjk-server'), ['pom.xml'])
+    makeDir(path.join('scan-root2', 'monitor-dtjk-web'), ['package.json'])
+    makeDir(path.join('scan-root2', 'ai-dev-workbench'), ['package.json'])
+    makeDir(path.join('scan-root2', 'ontology-workbench'), ['package.json'])
+
+    const groups = groupWorkspaces(scanRoot, [
+      path.join(scanRoot, 'monitor-dtjk-server'),
+      path.join(scanRoot, 'monitor-dtjk-web'),
+      path.join(scanRoot, 'ai-dev-workbench'),
+      path.join(scanRoot, 'ontology-workbench'),
+    ])
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.name).toBe('monitor-dtjk')
+    expect(groups[0]?.projectRoots).toHaveLength(2)
+  })
+
+  it('公共前缀判定：跨段前缀命中、无关联名不命中', () => {
+    expect(sharedNamePrefix(['monitor-dtjk-server', 'monitor-dtjk-web'])).toBe('monitor-dtjk')
+    expect(sharedNamePrefix(['ai-dev-workbench', 'ontology-workbench', 'ZCode-WorkSpec'])).toBeNull()
+    expect(sharedNamePrefix(['onlyone'])).toBeNull()
+  })
+})

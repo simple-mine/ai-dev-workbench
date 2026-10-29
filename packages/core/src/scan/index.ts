@@ -49,6 +49,11 @@ function projectMarkersOf(dir: string): string[] {
   return markers
 }
 
+/** 目录是否"像一个独立项目"：有包清单标记 / .git / 已接入 kb（工作区探测与候选发现共用口径） */
+export function isProjectDir(dir: string): boolean {
+  return projectMarkersOf(dir).length > 0
+}
+
 /**
  * 候选项目发现：扫描根下「像项目但还没接入 kb」的目录，供工作台直接选择初始化。
  * 与 scanFleet 互补：已含 kb/.manifest.json 的在舰队里，不算候选；命中后不下钻。

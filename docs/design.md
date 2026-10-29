@@ -21,7 +21,11 @@
 
 **写保护**：无生成标记的人工文件默认保护（`--force` 可覆盖）；`curated: true` 永不覆盖；内容相同不重写；AGENTS.md 人工维护区（`aidp:manual-start/end`）再生成时原样保留。
 
-### 保鲜门禁（双模式）
+### 多仓库工作区
+
+同一业务系统拆成多个独立 git 仓库（典型：前端仓库 + 后端仓库并排挂在业务目录下）时，知识资产仍按仓库各自独立（门禁锚定各自 git 历史），工作区根只放一份**路由 AGENTS.md**（含生成标记 `aidp:workspace-agents`，幂等更新，人工文件默认保护）：声明仓库结构、跨端开发顺序、分仓库提交纪律。会话打开工作区大目录时以它为总入口。工作区判定：目录自身非项目非仓库且一级子目录 ≥2 个项目；管理台自动分组时对"扫描根直接子项目"额外要求项目名共享业务前缀（按 `-` 分段，如 monitor-dtjk-server/web），避免项目存放区被误聚。
+
+### 保鲜门禁（无状态）
 
 双实现同步维护：`packages/core/src/writeback/check.ts` 与 `scaffold/check-script.ts`（单文件 `.githooks/check.mjs`，随项目走，仅需 node + git）。
 
@@ -48,7 +52,7 @@ stale → exit 1（hook 拦截；AIDP_CHECK=warn 显式放行）
 ### 仓库模块
 
 ```
-packages/core     probe 探测 / analyze 解析编排 / kbgen 生成 / writeback 回写与门禁 / scaffold 脚手架 / scan 巡检 / gates 门禁命令探测
+packages/core     probe 探测 / analyze 解析编排 / kbgen 生成 / writeback 回写与门禁 / scaffold 脚手架 / scan 巡检 / workspace 多仓库工作区 / gates 门禁命令探测
 packages/cli      aidp 命令行：init | analyze | writeback | check | scan | doctor
 packages/server   管理台 API（Hono）
 packages/web      管理台 UI（React + antd）
