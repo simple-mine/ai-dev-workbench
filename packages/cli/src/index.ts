@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { Command } from 'commander'
 import {
@@ -37,6 +37,7 @@ import {
   unitOutputAbsPath,
   walkFiles,
   worklistPath,
+  WORKSPACE_AGENTS_MARK,
   deletedSourceFiles,
   type FactsBundle,
   type ProbeReport,
@@ -464,6 +465,52 @@ program
     writeFileSync(out, renderHarvestDraft(report, project), 'utf8')
     console.log(`✓ MEMORY.md ${seeded === 'created' ? '已创建骨架' : '已存在'}；迁移工作单 → ${out}`)
     console.log('  把工作单交给 agent 会话：逐条核对并入 MEMORY.md 对应小节后删除工作单（机器环境留宿主、时效条目默认丢弃）')
+  })
+
+/* -------------------------------- refresh ------------------------------- */
+
+interface RefreshOpts {
+  path?: string
+  dryRun?: boolean
+}
+
+program
+  .command('refresh')
+  .description('治理文件同步（零 AI 成本）：用缓存事实重渲染 AGENTS.md 与索引页 + 种子 MEMORY.md + 托管脚手架——模板升级/新能力上线时，已初始化项目跑这个，不重跑 analyze')
+  .option('--path <dir>', '项目根（默认 cwd 向上找 .aidp/kb 标记）')
+  .option('--dry-run', '只打印将变化的文件，不写盘')
+  .action((opts: RefreshOpts) => {
+    const rootPath = resolveProjectRoot(opts.path)
+    const manifest = loadManifest(rootPath)
+    const probe = loadProbe(rootPath)
+    if (!probe) die('无探测缓存；请先 aidp analyze')
+    // 守卫：bundle 缓存缺失时 loadBundle 静默回退空 bundle，重渲染会把已登记 kb 当孤儿清扫，必须拦下
+    if (!existsSync(path.join(rootPath, '.aidp', 'bundle.json'))) die('无事实包缓存（.aidp/bundle.json）；请先 aidp analyze')
+    if (manifest.entries.length === 0) die('kb 台账为空；请先 aidp analyze')
+    const project = manifest.project || projectNameOf(rootPath)
+
+    const scaffold = ensureScaffold(rootPath, { dryRun: opts.dryRun })
+    console.log(`  脚手架：MEMORY.md ${scaffold.memory === 'created' ? '已创建' : '已存在'} · 门禁 ${scaffold.hook}/${scaffold.checkScript}${opts.dryRun ? '（dry-run，未落盘）' : ''}`)
+
+    const report = generateKb(rootPath, project, loadBundle(rootPath, project), probe, {
+      dryRun: opts.dryRun,
+      includeAgents: true,
+      onlyEntryIds: new Set(),
+    })
+    console.log(`  治理文件：AGENTS.md ${report.agents} · 索引写入 ${report.written.filter((p) => p !== 'AGENTS.md').length} · 不变 ${report.unchanged.length} · 保护 ${report.protected.length}${opts.dryRun ? '（dry-run，未落盘）' : ''}`)
+    for (const p of report.protected) console.log(`    ! 保护 ${p.path}（${p.reason === 'curated' ? '人工润色过' : '人工文件'}）`)
+
+    if (!opts.dryRun) {
+      appendChangelog(rootPath, {
+        title: `refresh · 治理文件同步 · ${project}`,
+        lines: [`AGENTS.md ${report.agents}；MEMORY.md ${scaffold.memory}`],
+      })
+      const parentAgents = path.join(rootPath, '..', 'AGENTS.md')
+      if (existsSync(parentAgents) && readFileSync(parentAgents, 'utf8').includes(WORKSPACE_AGENTS_MARK)) {
+        console.log(`  工作区路由不含在本次同步：另跑 pnpm --dir "${platformRoot()}" aidp workspace --path "${path.dirname(rootPath)}"`)
+      }
+      console.log(`✓ 完成。存量宿主记忆收割：aidp harvest --from <宿主记忆目录> --path "${rootPath}"`)
+    }
   })
 
 /* --------------------------------- check -------------------------------- */
