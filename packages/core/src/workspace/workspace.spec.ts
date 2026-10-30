@@ -1,7 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
+import { generateKb } from '../kbgen/generate.js'
+import { emptyBundle } from '../model/facts.js'
 import { detectWorkspace, ensureWorkspaceAgents, groupWorkspaces, renderWorkspaceAgents, sharedNamePrefix } from './index.js'
 
 const base = mkdtempSync(path.join(tmpdir(), 'aidp-workspace-'))
@@ -49,15 +51,26 @@ describe('工作区探测（detectWorkspace）', () => {
 })
 
 describe('工作区路由生成（ensureWorkspaceAgents）', () => {
-  it('无 AGENTS.md → created；重复执行 → unchanged；人工文件 → protected，--force 可覆盖', async () => {
+  it('无 AGENTS.md → created（git init + 共享 docs 种子 + gitignore 子仓库）；重复执行 → unchanged；人工文件 → protected', async () => {
     const ws = makeDir('group-d', [])
     makeDir(path.join('group-d', 'be'), ['pom.xml'])
     makeDir(path.join('group-d', 'fe'), ['package.json'])
 
     const first = await ensureWorkspaceAgents(ws)
     expect(first?.action).toBe('created')
+    expect(first?.git).toBe('initialized')
+    expect(first?.docsSeeds.sort()).toEqual(['docs/design/index.md', 'docs/process/decisions.md', 'docs/requirements/README.md'].sort())
+    const agents = readFileSync(path.join(ws, 'AGENTS.md'), 'utf8')
+    expect(agents).toContain('知识分层')
+    expect(agents).toContain('工作区仓库')
+    expect(agents).toContain('MEMORY.md')
+    const gi = readFileSync(path.join(ws, '.gitignore'), 'utf8')
+    expect(gi).toContain('be/')
+    expect(gi).toContain('fe/')
+
     const again = await ensureWorkspaceAgents(ws)
     expect(again?.action).toBe('unchanged')
+    expect(again?.git).toBe('present')
 
     const manual = path.join(ws, 'AGENTS.md')
     writeFileSync(manual, '# 人工写的说明\n', 'utf8')
@@ -65,6 +78,21 @@ describe('工作区路由生成（ensureWorkspaceAgents）', () => {
     expect(protectedRun?.action).toBe('protected')
     const forced = await ensureWorkspaceAgents(ws, { force: true })
     expect(forced?.action).toBe('updated')
+  })
+
+  it('工作区模式下子仓库 generateKb：AGENTS.md 文档路由指向 ../docs，不建本仓库 docs', async () => {
+    const ws = makeDir('group-f', [])
+    const beRoot = makeDir(path.join('group-f', 'svc'), ['pom.xml'])
+    makeDir(path.join('group-f', 'web'), ['package.json'])
+    const report = await ensureWorkspaceAgents(ws)
+    expect(report?.action).toBe('created')
+
+    generateKb(beRoot, 'svc', emptyBundle('svc'), null, {})
+    const agents = readFileSync(path.join(beRoot, 'AGENTS.md'), 'utf8')
+    expect(agents).toContain('../docs/requirements/')
+    expect(agents).toContain('工作区共享')
+    expect(agents).not.toContain('需求与设计内容归本项目自管')
+    expect(existsSync(path.join(beRoot, 'docs'))).toBe(false)
   })
 
   it('不是工作区 → null', async () => {

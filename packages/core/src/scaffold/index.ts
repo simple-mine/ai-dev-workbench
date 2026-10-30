@@ -1,11 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { CHECK_MJS, PRE_COMMIT } from './check-script.js'
+import { WORKSPACE_AGENTS_MARK } from '../workspace/index.js'
 
 export interface ScaffoldReport {
   gitignore: 'added' | 'present'
   hook: 'written' | 'unchanged'
   checkScript: 'written' | 'unchanged'
+  memory: 'created' | 'present'
   docsSeeds: string[]
 }
 
@@ -82,11 +84,41 @@ const DOCS_SEEDS: { file: string; content: string }[] = [
   },
 ]
 
+/** 项目记忆骨架（根目录 MEMORY.md，与 README.md 同级）：agent 会话经验的入库落点 */
+export function projectMemorySeed(project: string): string {
+  return `# MEMORY.md · ${project} 项目记忆
+
+> **入库的 agent 记忆**：会话中沉淀的项目经验记这里，随本仓库 git 提交，任何 agent 工具/任何人可读。
+> 宿主私有记忆（如 ZCode memory）只存本机环境与纯个人偏好——项目知识只落本文件与 kb/，换工具零损失。
+
+条目铁律：一行一条（\`- [YYYY-MM-DD] 事实\`）；超过三行的详文毕业进 \`kb/\` 或 \`docs/\`，此处只留指针；失效条目删行（历史在 git）。
+
+## 术语与事实（业务名词 / 领域知识）
+
+## 风格裁决（用户拍板的编码与交互口味）
+
+## 调用方式（接线 / 公共方法 / 工具链手法）
+
+## 踩坑（排障结论与陷阱）
+
+## 协作偏好（与本项目团队协作的方式）
+`
+}
+
+/** 种子根目录 MEMORY.md：只在缺失时创建，永不覆盖（agent 随手追加，内容归项目自管） */
+export function seedProjectMemory(projectRoot: string): 'created' | 'present' {
+  const file = path.join(projectRoot, 'MEMORY.md')
+  if (existsSync(file)) return 'present'
+  writeFileSync(file, projectMemorySeed(path.basename(projectRoot)), 'utf8')
+  return 'created'
+}
+
 /**
- * 项目脚手架：把「保鲜门禁 + 文档体系」写进项目本身（随 git 走，零外部依赖）。
+ * 项目脚手架：把「保鲜门禁 + 文档体系 + 项目记忆」写进项目本身（随 git 走，零外部依赖）。
  * - .gitignore 追加 .aidp/（缓存目录不入库）
  * - .githooks/pre-commit + check.mjs：保鲜门禁（双模式：kb 入库走 git 历史，不入库走 manifest.head）
  * - .github/workflows/kb-freshness.yml：CI 兜底
+ * - MEMORY.md：项目记忆骨架（agent 经验入库，含工作区子仓库——经验随代码仓库走，不共享）
  * - docs/ 体系种子：requirements/design(+index)/process(decisions)，只建不覆盖
  */
 export function ensureScaffold(projectRoot: string, opts: { dryRun?: boolean } = {}): ScaffoldReport {
@@ -103,16 +135,25 @@ export function ensureScaffold(projectRoot: string, opts: { dryRun?: boolean } =
     gitignore = 'added'
   }
   if (opts.dryRun) {
-    return { gitignore, hook: 'unchanged', checkScript: 'unchanged', docsSeeds: [] }
+    return { gitignore, hook: 'unchanged', checkScript: 'unchanged', memory: 'present', docsSeeds: [] }
   }
 
   const hook = writeIfChanged(path.join(projectRoot, '.githooks', 'pre-commit'), PRE_COMMIT)
   const checkScript = writeIfChanged(path.join(projectRoot, '.githooks', 'check.mjs'), CHECK_MJS)
   writeIfChanged(path.join(projectRoot, '.github', 'workflows', 'kb-freshness.yml'), CI_WORKFLOW)
+  // 项目记忆随代码仓库走：工作区子仓库也种（docs 才走工作区共享）
+  const memory = seedProjectMemory(projectRoot)
+
+  // 父目录是 aidp 多仓库工作区 → docs 归工作区仓库共享，子仓库不种（避免业务文档分裂）
+  const parentAgents = path.join(projectRoot, '..', 'AGENTS.md')
+  const inWorkspace =
+    existsSync(parentAgents) && readFileSync(parentAgents, 'utf8').includes(WORKSPACE_AGENTS_MARK)
 
   const docsSeeds: string[] = []
-  for (const seed of DOCS_SEEDS) {
-    if (writeIfMissing(path.join(projectRoot, seed.file), seed.content)) docsSeeds.push(seed.file)
+  if (!inWorkspace) {
+    for (const seed of DOCS_SEEDS) {
+      if (writeIfMissing(path.join(projectRoot, seed.file), seed.content)) docsSeeds.push(seed.file)
+    }
   }
-  return { gitignore, hook, checkScript, docsSeeds }
+  return { gitignore, hook, checkScript, memory, docsSeeds }
 }

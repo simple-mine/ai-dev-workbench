@@ -207,10 +207,13 @@ export function createApp(): Hono {
       unchanged: '路由内容无变化',
       protected: '存在人工写的 AGENTS.md，未覆盖（可用 CLI --force）',
     }
+    const extra =
+      (report.git === 'initialized' ? '；工作区仓库 git init（代码子仓库已 gitignore）' : '') +
+      (report.docsSeeds.length > 0 ? `；共享 docs 种子 ${report.docsSeeds.length} 篇` : '')
     return c.json({
       ok: true,
       agents: report.action,
-      message: label[report.action],
+      message: label[report.action] + extra,
       file: report.file,
       workspace: {
         root: report.workspace.root,

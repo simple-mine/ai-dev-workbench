@@ -410,6 +410,8 @@ export interface AgentsRenderOptions {
   gates?: { items: { label: string; commands: string[] }[]; migrationTool?: string }
   /** 人工维护区内容（不含标记行）；缺省给占位说明 */
   manualBlock?: string
+  /** 工作区模式：业务文档统一在工作区仓库 docs/（相对本仓库路径，如 ../docs）；缺省=本仓库自管 */
+  docsRoot?: string
 }
 
 function gateLines(opts: AgentsRenderOptions): string[] {
@@ -468,19 +470,27 @@ export function renderAgentsMd(
   lines.push(...gateLines(opts))
   lines.push('')
 
-  lines.push('## 文档体系（项目自管：需求 / 设计 / 过程）', '')
+  const docs = opts.docsRoot ?? 'docs'
+  if (opts.docsRoot) {
+    lines.push('## 文档体系（工作区共享：需求 / 设计 / 过程）', '')
+    lines.push('> 本仓库在多仓库工作区内：业务文档统一放工作区仓库 `' + docs + '/`（前后端共用一份，随工作区 git 提交）；本仓库只维护 kb/。', '')
+  } else {
+    lines.push('## 文档体系（项目自管：需求 / 设计 / 过程）', '')
+  }
   lines.push('```')
-  lines.push('docs/')
+  lines.push(docs + '/')
   lines.push('├── requirements/        每需求一篇（需求来源不限：用户提出/缺陷转化/会议结论；先落文档再开发，kebab-case 命名）')
   lines.push('├── design/              每业务域/大特性一篇设计文档 + index.md 登记（改设计先改文档）')
   lines.push('└── process/decisions.md append-only 决策日志：[日期][主题] 决策 → 理由（含被否方案）')
   lines.push('```')
-  lines.push('- 文档铁律：frontmatter 五字段（tags/description/status/version/date）；新建设计文档必须登记进 `docs/design/index.md`；被取代的文档 24h 内标 deprecated')
-  lines.push('- 需求与设计内容归本项目自管，不依赖任何外部平台', '')
+  lines.push('- 文档铁律：frontmatter 五字段（tags/description/status/version/date）；新建设计文档必须登记进 `' + docs + '/design/index.md`；被取代的文档 24h 内标 deprecated')
+  lines.push(opts.docsRoot
+    ? '- 跨端需求只落一篇（前后端拆解同篇分节）；文档变更在**工作区仓库**单独 commit'
+    : '- 需求与设计内容归本项目自管，不依赖任何外部平台', '')
 
   lines.push('## 开发流程（设计先行）', '')
-  lines.push('1. 需求先落文档：`docs/requirements/<日期-主题>.md`（目标/背景/验收条款）')
-  lines.push('2. 方案：涉及结构/接口/数据模型变更的，先写或改 `docs/design/` 对应文档，**人审通过再动码**')
+  lines.push('1. 需求先落文档：`' + docs + '/requirements/<日期-主题>.md`（目标/背景/验收条款）')
+  lines.push('2. 方案：涉及结构/接口/数据模型变更的，先写或改 `' + docs + '/design/` 对应文档，**人审通过再动码**')
   lines.push('3. 开发：按 kb 路由复用公共方法与组件，按 `kb/standards.md` 落码')
   lines.push('4. 回写：更新受影响 kb 条目与设计文档，有决策追加 `decisions.md` → **与代码同一个 commit**（门禁校验）')
   lines.push('')
@@ -496,6 +506,12 @@ export function renderAgentsMd(
   lines.push('- 新增/修改组件、公共方法、接线 → 更新对应 kb 条目，并追加 `kb/.changelog.md`')
   lines.push('- 或运行 `aidp writeback`（生成定向回写工作单，agent 会话执行后合并）')
   lines.push('- 知识无关变更（纯内部实现）由 `aidp check` 自动豁免，无需回写')
+  lines.push('')
+
+  lines.push('## 记忆落点（项目记忆随仓库走）', '')
+  lines.push('- 会话沉淀的项目经验（术语/风格裁决/调用方式/踩坑/协作偏好）记根目录 `MEMORY.md`（与 README.md 同级），随代码同一个 commit 提交，任何 agent 工具可读')
+  lines.push('- 宿主私有记忆（如 ZCode memory）只存本机环境与纯个人偏好，**禁止作为项目知识落点**——换工具必须零损失')
+  lines.push('- 超过三行的详文毕业进 `kb/` 或 `docs/`，`MEMORY.md` 只留一行事实 + 指针')
   lines.push('')
 
   lines.push('## 代码底线', '')

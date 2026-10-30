@@ -30,7 +30,7 @@ const PROJECT_MARKERS = new Set([
   'Cargo.toml', 'requirements.txt', 'pyproject.toml', 'setup.py', 'composer.json', 'Gemfile',
 ])
 
-function projectMarkersOf(dir: string): string[] {
+export function projectMarkersOf(dir: string): string[] {
   let names: string[]
   try {
     names = readdirSync(dir)

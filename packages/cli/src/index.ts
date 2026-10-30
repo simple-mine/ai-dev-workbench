@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { Command } from 'commander'
 import {
@@ -11,6 +11,10 @@ import {
   ensureScaffold,
   ensureWorkspaceAgents,
   generateKb,
+  harvestHostMemory,
+  MEMORY_CATEGORY_LABEL,
+  renderHarvestDraft,
+  seedProjectMemory,
   gitHead,
   loadBundle,
   loadManifest,
@@ -428,6 +432,40 @@ program
     console.log('  交给 ZCode 会话执行后运行工作单内的合并命令。')
   })
 
+/* -------------------------------- harvest -------------------------------- */
+
+interface HarvestOpts {
+  from?: string
+  path?: string
+}
+
+program
+  .command('harvest')
+  .description('收割宿主私有记忆（如 ZCode memory 目录）→ 生成并入本仓库 MEMORY.md 的迁移工作单')
+  .requiredOption('--from <dir>', '宿主记忆目录（含条目 .md；MEMORY.md 索引自动跳过）')
+  .option('--path <dir>', '项目根（默认 cwd 向上找 .aidp/kb 标记）')
+  .action((opts: HarvestOpts) => {
+    const from = opts.from ? (path.isAbsolute(opts.from) ? opts.from : path.resolve(invocationCwd(), opts.from)) : ''
+    if (!from || !existsSync(from)) die(`记忆目录不存在：${from}`)
+    const rootPath = resolveProjectRoot(opts.path)
+    const project = projectNameOf(rootPath)
+    const seeded = seedProjectMemory(rootPath)
+    const report = harvestHostMemory(from)
+    if (report.total === 0) {
+      console.log(`（${from} 下没有可识别的记忆条目）`)
+      return
+    }
+    const parts = (Object.keys(report.byCategory) as (keyof typeof report.byCategory)[])
+      .filter((c) => report.byCategory[c] > 0)
+      .map((c) => `${MEMORY_CATEGORY_LABEL[c]} ${report.byCategory[c]}`)
+    console.log(`  收割 ${report.total} 条：${parts.join(' · ')}`)
+    const out = path.join(rootPath, '.aidp', 'memory-harvest.md')
+    mkdirSync(path.dirname(out), { recursive: true })
+    writeFileSync(out, renderHarvestDraft(report, project), 'utf8')
+    console.log(`✓ MEMORY.md ${seeded === 'created' ? '已创建骨架' : '已存在'}；迁移工作单 → ${out}`)
+    console.log('  把工作单交给 agent 会话：逐条核对并入 MEMORY.md 对应小节后删除工作单（机器环境留宿主、时效条目默认丢弃）')
+  })
+
 /* --------------------------------- check -------------------------------- */
 
 interface CheckOpts {
@@ -547,7 +585,9 @@ program
       protected: '人工文件未动（--force 可覆盖）',
     }
     console.log(`  AGENTS.md：${label[action]} → ${file}${opts.dryRun ? '（dry-run，未落盘）' : ''}`)
-    console.log(`  下一步：在 ZCode 打开工作区根即可按路由开发；子仓库未接入的先各自 aidp analyze 接入`)
+    if (report.git === 'initialized') console.log('  工作区仓库：git init 完成（只管 docs/ 与 AGENTS.md，代码子仓库已 gitignore）')
+    if (report.docsSeeds.length > 0) console.log(`  共享 docs 种子：${report.docsSeeds.join('、')}`)
+    console.log(`  下一步：子仓库各自接入（aidp analyze --path <子仓库>，不建 docs，业务文档统一落本工作区 docs/）；在 ZCode 打开工作区根即可按路由开发`)
   })
 
 /* -------------------------------- doctor -------------------------------- */

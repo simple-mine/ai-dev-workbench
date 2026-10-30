@@ -1,9 +1,13 @@
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { promisify } from 'node:util'
 import { loadManifest } from '../kbgen/manifest.js'
 import { probeProject } from '../probe/index.js'
 import { IGNORED_DIR_NAMES } from '../probe/walk.js'
-import { isProjectDir } from '../scan/index.js'
+import { isProjectDir, projectMarkersOf } from '../scan/index.js'
+
+const exec = promisify(execFile)
 
 /** 工作区路由文件（根 AGENTS.md）的生成标记；含此标记的文件由 aidp 托管可覆盖更新 */
 export const WORKSPACE_AGENTS_MARK = '<!-- aidp:workspace-agents -->'
@@ -28,8 +32,32 @@ export interface WorkspaceInfo {
   projects: WorkspaceProject[]
 }
 
+/** 目录是否已是 aidp 工作区根（AGENTS.md 带生成标记）；工作区标记优先于项目判定（工作区文档仓库自身有 .git） */
+function isAidpWorkspaceRoot(dir: string): boolean {
+  const f = path.join(dir, 'AGENTS.md')
+  if (!existsSync(f)) return false
+  try {
+    return readFileSync(f, 'utf8').includes(WORKSPACE_AGENTS_MARK)
+  } catch {
+    return false
+  }
+}
+
 /**
- * 判定目录是否多仓库工作区：自身不是项目、不是 git 仓库，
+ * 目录自身是否"一个项目"（有包清单或已接入 kb）。
+ * 仅 .git 不算——那是工作区文档仓库的合法身份，不是代码项目。
+ */
+function isProjectItself(dir: string): boolean {
+  if (existsSync(path.join(dir, 'kb', '.manifest.json'))) return true
+  try {
+    return projectMarkersOf(dir).some((m) => m !== '.git')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 判定目录是否多仓库工作区：自身不是代码项目（包清单/kb；仅 .git 的工作区文档仓库合法），
  * 一级子目录中有 ≥2 个项目目录（独立仓库或已接入 kb 的项目）。
  * 典型形态：业务目录下并排挂前端仓库与后端仓库。
  */
@@ -41,7 +69,7 @@ export function detectWorkspace(dir: string): WorkspaceInfo | null {
     return null
   }
   if (!st.isDirectory()) return null
-  if (isProjectDir(dir)) return null
+  if (!isAidpWorkspaceRoot(dir) && isProjectItself(dir)) return null
 
   let entries: import('node:fs').Dirent[]
   try {
@@ -105,34 +133,85 @@ export function renderWorkspaceAgents(ws: WorkspaceInfo): string {
   }
   lines.push(
     '',
+    '## 知识分层（业务共享 docs + 各仓库自持 kb）', '',
+    '| 资产 | 位置 | 随哪个 git 走 | 维护方式 |',
+    '|---|---|---|---|',
+    '| 业务需求 / 系统设计 / 决策日志 | `docs/`（工作区仓库根） | **工作区仓库** | 跨端需求一份文档，前后端共用；设计含契约（业务语义层） |',
+    '| 代码知识（组件/公共方法/接线/规范） | 各子仓库 `kb/` | **各子仓库** | 随代码同一个 commit，各自保鲜门禁校验 |',
+    '| agent 项目记忆（术语/风格/调用/踩坑/偏好） | 各子仓库根 `MEMORY.md` | **各子仓库** | 会话随手追加一行，随代码同一个 commit（经验随代码仓库走，不共享） |',
+    '',
+    '回写分层：改代码 → 更新该仓库 kb（门禁校验，代码与 kb 同 commit）；业务需求、系统设计、契约语义变化 → 更新本工作区 `docs/`（在**工作区仓库**单独 commit）。一个跨端需求 = 子仓库各一个 commit + 工作区 docs 一个 commit。',
+    '',
     '## 开发纪律（在本工作区干活的 AI 会话必读）',
     '',
     '1. **先读目标仓库的协议**：改动任何子目录前，先读该仓库根的 `AGENTS.md` 与相关 `kb/` 文档；没有 `kb/`（未接入）的仓库先执行 aidp 接入（kb-onboard），不要绕过。',
     '2. **跨端需求顺序**：多仓库联动时先改后端/服务方（对外契约的权威定义方），再改前端/消费方对接；契约有变必须同步该仓库 kb 的接线契约文档（`kb/*/apis/`）。',
-    '3. **提交纪律**：变更在**所属子仓库内**提交（`git -C <子目录> add/commit`）；各仓库各挂各的 kb 保鲜门禁，**代码与 kb 同一个 commit**；一个跨端需求 = 每仓库各一个 commit，不留"提醒用户自己提交"的尾巴；push 一律留人审。',
+    '3. **提交纪律**：变更在**所属子仓库内**提交（`git -C <子目录> add/commit`）；各仓库各挂各的 kb 保鲜门禁，**代码与 kb 同一个 commit**；跨端需求 = 每仓库各一个 commit + 业务文档变化在工作区仓库一个 commit，不留"提醒用户自己提交"的尾巴；push 一律留人审。',
     '4. **门禁拦截时**：说明该仓库 kb 没跟上代码，按该仓库 AGENTS.md 的回写协议补齐后重试；确属无需沉淀，用户明示后才可 `AIDP_CHECK=warn` 放行。',
     '5. **结构变化**（子仓库增删）后重新生成本文件：`aidp workspace --path "<工作区根>"`。',
     '',
-    '> 本文件由 aidp 工作区模式生成；工作区根不是 git 仓库，本文件不参与版本控制。',
+    '> 本文件由 aidp 工作区模式生成；工作区仓库只管 docs/ 与本文件，代码子仓库被 .gitignore 排除。',
   )
   return lines.join('\n')
 }
+
+/** 工作区共享 docs 三件套种子（业务口径：跨端共用一份；只建缺失，永不覆盖人工内容） */
+const WORKSPACE_DOCS_SEEDS: { file: string; content: string }[] = [
+  {
+    file: 'docs/requirements/README.md',
+    content: `# 需求文档（工作区共享）
+
+本目录是**整个业务系统**的需求文档库，前后端共用一份，不按仓库拆分：
+
+- 命名：kebab-case，如 \`2026-10-30-notify-recall.md\`（日期-主题）
+- 内容：任务书全文（目标/背景/验收条款，验收以可执行命令表述）+ 状态（open/done/blocked）
+- 跨端需求只落**一篇**，前后端的实现拆解写在同一篇内分节
+- 需求归本工作区仓库自管，随工作区 git 提交
+`,
+  },
+  {
+    file: 'docs/design/index.md',
+    content: `# 系统设计登记（index）
+
+| 文档 | 业务域/特性 | 状态 | 日期 |
+|---|---|---|---|
+| （示例）notify-recall.md | 通知撤回（前端交互 + 后端接口） | draft | 2026-10-30 |
+
+铁律：每业务域/大特性一篇设计文档（含前后端契约的业务语义：接口用途、字段含义、边界），新建必须在此登记；被取代的文档 24h 内标 deprecated。
+`,
+  },
+  {
+    file: 'docs/process/decisions.md',
+    content: `# 决策日志（append-only，工作区共享）
+
+格式：\`[日期][主题] 决策 → 理由（+被否方案）\`。只追加不修改。业务与架构层面的决策记这里；纯代码层决策记各仓库 kb。
+
+- [2026-10-30][初始化] 工作区接入 aidp：docs 共享随工作区仓库，kb 各仓库自持 → 业务资产一份，代码知识随代码
+`,
+  },
+]
 
 export interface WorkspaceAgentsReport {
   workspace: WorkspaceInfo
   /** 路由文件落位 */
   file: string
   action: 'created' | 'updated' | 'unchanged' | 'protected'
+  /** 工作区仓库 git 状态 */
+  git: 'initialized' | 'present' | 'skipped'
+  /** 本次种下的共享 docs 文件 */
+  docsSeeds: string[]
 }
 
 /**
- * 生成/更新工作区路由 AGENTS.md（幂等）。
- * 写保护：已有文件含生成标记 → 托管更新；无标记的人工文件 → 默认保护（force 可覆盖）。
+ * 生成/更新工作区路由 AGENTS.md（幂等），并把工作区根整备为「文档仓库」：
+ * - git init（默认；共享 docs 必须有版本控制，代码子仓库被 .gitignore 排除）
+ * - 种 docs/ 三件套（只建缺失）
+ * - AGENTS.md 写保护：含生成标记 → 托管更新；人工文件 → 默认保护（force 可覆盖）
  * 不是工作区 → 返回 null。
  */
 export async function ensureWorkspaceAgents(
   dir: string,
-  opts: { force?: boolean; dryRun?: boolean } = {},
+  opts: { force?: boolean; dryRun?: boolean; initGit?: boolean } = {},
 ): Promise<WorkspaceAgentsReport | null> {
   const detected = detectWorkspace(dir)
   if (!detected) return null
@@ -147,10 +226,47 @@ export async function ensureWorkspaceAgents(
     else if (existing === content) action = 'unchanged'
     else action = 'updated'
   }
+
+  // 工作区仓库整备：git init + 忽略代码子仓库 + 共享 docs 种子
+  let git: WorkspaceAgentsReport['git'] = 'skipped'
+  const docsSeeds: string[] = []
+  const writeIfMissing = (rel: string, text: string): boolean => {
+    const abs = path.join(dir, rel)
+    if (existsSync(abs)) return false
+    if (!opts.dryRun) {
+      mkdirSync(path.dirname(abs), { recursive: true })
+      writeFileSync(abs, text, 'utf8')
+    }
+    return true
+  }
+
+  if (!opts.dryRun) {
+    if (opts.initGit !== false) {
+      if (!existsSync(path.join(dir, '.git'))) {
+        await exec('git', ['init'], { cwd: dir })
+        git = 'initialized'
+      } else {
+        git = 'present'
+      }
+    }
+    // .gitignore：忽略代码子仓库（幂等追加）
+    const gi = path.join(dir, '.gitignore')
+    const repoDirs = workspace.projects.map((p) => `${p.dir}/`)
+    const giText = existsSync(gi) ? readFileSync(gi, 'utf8') : ''
+    const missing = repoDirs.filter((d) => !new RegExp(`(^|\\n)${d.replace(/[/\\^$*+?.()|[\]{}]/g, '\\$&')}(\\r?\\n|$)`).test(giText))
+    if (missing.length > 0) {
+      const header = giText.includes('# aidp 代码子仓库') ? '' : '\n# aidp 代码子仓库（独立 git 仓库，不入工作区仓库）\n'
+      writeFileSync(gi, `${giText.replace(/\s*$/, '')}${header}${missing.join('\n')}\n`, 'utf8')
+    }
+    for (const seed of WORKSPACE_DOCS_SEEDS) {
+      if (writeIfMissing(seed.file, seed.content)) docsSeeds.push(seed.file)
+    }
+  }
+
   if ((action === 'created' || action === 'updated') && !opts.dryRun) {
     writeFileSync(file, content, 'utf8')
   }
-  return { workspace, file, action }
+  return { workspace, file, action, git, docsSeeds }
 }
 
 export interface WorkspaceGroup {
@@ -195,7 +311,7 @@ export function groupWorkspaces(scanRoot: string, projectRoots: string[]): Works
 
   for (const [parent, roots] of byParent) {
     if (roots.length < 2) continue
-    if (isProjectDir(parent)) continue
+    if (isProjectItself(parent)) continue
     if (path.resolve(parent) !== path.resolve(scanRoot)) {
       push(parent, path.basename(parent), roots)
       continue

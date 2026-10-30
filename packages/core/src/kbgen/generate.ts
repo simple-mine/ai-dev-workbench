@@ -5,6 +5,7 @@ import { GENERATOR_TAG } from '../model/version.js'
 import { detectGates } from '../probe/gates.js'
 import type { ProbeReport } from '../probe/report.js'
 import { isAidpGenerated, parseFrontmatter } from './frontmatter.js'
+import { WORKSPACE_AGENTS_MARK } from '../workspace/index.js'
 import {
   loadManifest,
   saveManifest,
@@ -227,8 +228,14 @@ export function generateKb(
   if (opts.includeAgents !== false) {
     const agentsAbs = path.join(projectRoot, 'AGENTS.md')
     const gates = detectGates(projectRoot, probe ?? emptyProbe(projectRoot))
+    // 父目录是 aidp 多仓库工作区 → 业务文档路由指向工作区共享 docs/
+    const parentAgents = path.join(projectRoot, '..', 'AGENTS.md')
+    const docsRoot =
+      existsSync(parentAgents) && readFileSync(parentAgents, 'utf8').includes(WORKSPACE_AGENTS_MARK)
+        ? '../docs'
+        : undefined
     const agentsContent = (manualBlock?: string) =>
-      renderAgentsMd(project, bundle, probe, { gates, manualBlock }, paths)
+      renderAgentsMd(project, bundle, probe, { gates, manualBlock, docsRoot }, paths)
     if (!existsSync(agentsAbs)) {
       if (!opts.dryRun) writeFileSync(agentsAbs, agentsContent(), 'utf8')
       written.push('AGENTS.md')
