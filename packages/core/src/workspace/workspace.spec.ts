@@ -115,6 +115,18 @@ describe('多仓库工作区子仓库发现（workspaceRepos）', () => {
     makeDir(path.join('group-repos', '.cache'), [path.join('.git', 'config')])
     expect(workspaceRepos(ws)).toEqual(['server', 'web'])
   })
+
+  it('集中式形态：根持 kb 但子目录 ≥2 独立 git 仓库 → 仍是工作区（detectWorkspace 放行）', () => {
+    const ws = makeDir('group-central', [path.join('kb', '.manifest.json')])
+    makeDir(path.join('group-central', 'server'), ['pom.xml', path.join('.git', 'config')])
+    makeDir(path.join('group-central', 'web'), ['package.json', path.join('.git', 'config')])
+    const detected = detectWorkspace(ws)
+    expect(detected?.projects.map((p) => p.dir)).toEqual(['server', 'web'])
+    // 对照：单仓库项目（有 kb、无独立子仓库）仍判为项目不是工作区
+    const solo = makeDir('group-solo', [path.join('kb', '.manifest.json'), 'go.mod'])
+    makeDir(path.join('group-solo', 'pkg'), ['x.go'])
+    expect(detectWorkspace(solo)).toBeNull()
+  })
 })
 
 describe('工作区分组（groupWorkspaces）', () => {

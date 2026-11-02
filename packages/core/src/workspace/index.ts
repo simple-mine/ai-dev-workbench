@@ -61,6 +61,8 @@ function isProjectItself(dir: string): boolean {
  * 判定目录是否多仓库工作区：自身不是代码项目（包清单/kb；仅 .git 的工作区文档仓库合法），
  * 一级子目录中有 ≥2 个项目目录（独立仓库或已接入 kb 的项目）。
  * 典型形态：业务目录下并排挂前端仓库与后端仓库。
+ * 集中式形态（根级 kb 统管）：工作区根自己持有 kb/.manifest.json（isProjectItself 命中），
+ * 但一级子目录有 ≥2 个独立 git 仓库——仍是工作区，放行（kb 在根、代码在子仓库）。
  */
 export function detectWorkspace(dir: string): WorkspaceInfo | null {
   let st
@@ -70,7 +72,7 @@ export function detectWorkspace(dir: string): WorkspaceInfo | null {
     return null
   }
   if (!st.isDirectory()) return null
-  if (!isAidpWorkspaceRoot(dir) && isProjectItself(dir)) return null
+  if (!isAidpWorkspaceRoot(dir) && isProjectItself(dir) && workspaceRepos(dir).length < 2) return null
 
   let entries: import('node:fs').Dirent[]
   try {
