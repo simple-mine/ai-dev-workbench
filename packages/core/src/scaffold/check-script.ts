@@ -2,7 +2,9 @@
  * 保鲜门禁（单文件版，随项目 .githooks/ 走，零依赖，仅要求 node + git）。
  * 与 packages/core/src/writeback/check.ts 同算法——改这里必须同步改那边。
  *
- * 双模式（按 kb/ 是否已 git 跟踪自动判定）：
+ * 三种模式（按 kb/ 是否已 git 跟踪与 manifest.repos 自动判定）：
+ * - 多仓库工作区（本地模式 + manifest.repos 非空，根级 kb 统管）：逐子仓库按各自基线判定，
+ *   代码子仓库的变更用 git -C <子目录> 检查；引用 grep 以「<子目录>/<路径>」在根上执行。
  * - git 模式（kb 已入库）：自「kb/docs 侧最后一次知识提交」以来，知识相关源码变更未同步 → 非零退出。
  * - 本地模式（kb 不入库）：锚点取 kb/.manifest.json 的 head（生成/回写时推进）；相关源码已提交且
  *   不晚于该基线 → 放行。
@@ -18,22 +20,38 @@ const HEURISTIC = /(^|\\/)(components?|ui|widgets|pages?|views|screens|common|co
 const quiet = process.argv.includes('--quiet')
 const root = process.cwd()
 
-function git(args) {
-  const r = spawnSync('git', args, { cwd: root, encoding: 'utf8' })
+function gitIn(cwd, args) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8' })
   return r.status === 0 ? r.stdout.trim() : null
 }
-function lastTouch(paths) {
-  const wt = git(['diff', '--name-only', 'HEAD', '--', ...paths])
+function git(args) {
+  return gitIn(root, args)
+}
+function lastTouchIn(cwd, paths) {
+  const wt = gitIn(cwd, ['diff', '--name-only', 'HEAD', '--', ...paths])
   if (wt !== null && wt !== '') return 'worktree'
-  return git(['log', '-1', '--format=%H', '--', ...paths]) || ''
+  return gitIn(cwd, ['log', '-1', '--format=%H', '--', ...paths]) || ''
+}
+function lastTouch(paths) {
+  return lastTouchIn(root, paths)
+}
+function isNewerIn(cwd, oldRef, newRef) {
+  if (!oldRef || !newRef || oldRef === newRef) return false
+  return spawnSync('git', ['merge-base', '--is-ancestor', oldRef, newRef], { cwd }).status === 0
 }
 function isNewer(oldRef, newRef) {
-  if (!oldRef || !newRef || oldRef === newRef) return false
-  return spawnSync('git', ['merge-base', '--is-ancestor', oldRef, newRef], { cwd: root }).status === 0
+  return isNewerIn(root, oldRef, newRef)
 }
 function referenced(p) {
   const r = git(['grep', '--untracked', '-l', '-F', '--', p, '--', 'kb', 'docs', 'AGENTS.md'])
   return r !== null && r !== ''
+}
+function readManifest() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, 'kb', '.manifest.json'), 'utf8')) || {}
+  } catch {
+    return {}
+  }
 }
 
 if (process.env.AIDP_CHECK === 'warn') {
@@ -42,14 +60,44 @@ if (process.env.AIDP_CHECK === 'warn') {
 }
 if (!fs.existsSync(path.join(root, 'kb'))) process.exit(0)
 const head = git(['rev-parse', 'HEAD'])
-if (head === null) process.exit(0)
-const kbTracked = (git(['ls-files', '--', 'kb']) || '') !== ''
-let manifestHead = ''
-if (!kbTracked) {
-  try {
-    manifestHead = String(JSON.parse(fs.readFileSync(path.join(root, 'kb', '.manifest.json'), 'utf8')).head || '')
-  } catch {}
+const kbTracked = head !== null && (git(['ls-files', '--', 'kb']) || '') !== ''
+const manifest = readManifest()
+
+// 多仓库工作区（根级 kb 统管）：本地模式 + manifest.repos 非空 → 逐子仓库按各自基线判定
+const repoDirs = Object.keys(manifest.repos || {}).filter((d) => fs.existsSync(path.join(root, d, '.git')))
+if (!kbTracked && repoDirs.length > 0) {
+  const staleFiles = []
+  for (const dir of repoDirs) {
+    const anchor = String((manifest.repos[dir] || {}).head || '')
+    if (!anchor) continue
+    const cwd = path.join(root, dir)
+    const raw = gitIn(cwd, ['diff', '--name-status', '--no-renames', anchor]) || ''
+    const source = raw.split(/\\r?\\n/).filter(Boolean).map((l) => {
+      const parts = l.split('\\t')
+      return { st: parts[0], p: parts[parts.length - 1] }
+    }).filter((c) => c.p && !KB_PATHS.some((k) => c.p === k || c.p.startsWith(k + '/')))
+    if (source.length === 0) continue
+    const relevant = source.filter((c) => referenced(dir + '/' + c.p) || HEURISTIC.test(c.p))
+    if (relevant.length === 0) continue
+    const srcRef = lastTouchIn(cwd, relevant.map((c) => c.p))
+    const fresh = srcRef !== 'worktree' && (srcRef === anchor || isNewerIn(cwd, srcRef, anchor))
+    if (!fresh) staleFiles.push(...relevant.map((c) => ({ st: c.st, p: dir + '/' + c.p })))
+  }
+  if (staleFiles.length === 0) process.exit(0)
+  if (quiet) {
+    console.error('[aidp] kb 已过期：' + staleFiles.length + ' 个知识相关变更未回写（多仓库）')
+  } else {
+    console.error('[aidp] kb 已过期（多仓库工作区，逐仓基线 ' + repoDirs.map((d) => d + '@' + String((manifest.repos[d] || {}).head || '').slice(0, 8)).join(' ') + '）：')
+    staleFiles.slice(0, 20).forEach((c) => console.error('    ' + (String(c.st).startsWith('D') ? 'D' : 'M') + ' ' + c.p))
+    if (staleFiles.length > 20) console.error('    … 共 ' + staleFiles.length + ' 个')
+    console.error('  回写：aidp writeback --path "<工作区根>"（推进逐仓基线）；确属无需沉淀用 AIDP_CHECK=warn 放行')
+  }
+  process.exit(1)
 }
+
+if (head === null) process.exit(0)
+let manifestHead = ''
+if (!kbTracked) manifestHead = String(manifest.head || '')
 const anchor = manifestHead || git(['log', '-1', '--format=%H', '--', ...KB_PATHS])
 if (!anchor) {
   if (!quiet) console.log('[aidp] 无知识基线（本地模式先跑一次 aidp analyze/回写），跳过门禁')

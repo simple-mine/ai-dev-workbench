@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 import { loadManifest } from '../kbgen/manifest.js'
 import { probeProject } from '../probe/index.js'
 import { IGNORED_DIR_NAMES } from '../probe/walk.js'
+import { gitHead } from '../probe/vcs.js'
 import { isProjectDir, projectMarkersOf } from '../scan/index.js'
 
 const exec = promisify(execFile)
@@ -119,36 +120,41 @@ const AREA_LABEL: Record<string, string> = { fe: '前端', be: '后端', code: '
 export function renderWorkspaceAgents(ws: WorkspaceInfo): string {
   const lines: string[] = []
   lines.push(WORKSPACE_AGENTS_MARK)
-  lines.push(`# AGENTS.md · ${ws.name} 工作区（${ws.projects.length} 个独立仓库）`, '')
+  lines.push(`# AGENTS.md · ${ws.name} 工作区（${ws.projects.length} 个独立仓库 · 根级 kb 统管）`, '')
   lines.push(
-    '本目录不是 git 仓库，是业务工作区：下含多个**独立 git 仓库**，共同构成同一业务系统。',
-    '知识资产（kb / AGENTS.md / 保鲜门禁）按仓库各自独立维护；本文件只做路由，不入任何仓库。',
+    '本目录是多仓库业务工作区：下含多个**独立 git 仓库**，共同构成同一业务系统；工作区根本身也是 git 仓库（只管 docs/ 与本文件）。',
+    '**本文件是全工作区唯一的 AGENTS.md**——协议与知识收归工作区根；子仓库不放任何治理文件（AGENTS.md/kb/MEMORY/门禁都不放，也不单独接入）。',
     '',
   )
-  lines.push('| 子目录 | 区域 | 技术栈 | kb |', '|---|---|---|---|')
+  lines.push('## kb 路由（kb 落工作区根，按区域分桶——后端改动读 be 桶、前端改动读 fe 桶）', '')
+  lines.push('| 子目录 | 区域 | 技术栈 | kb 路由 |', '|---|---|---|---|')
   for (const p of ws.projects) {
     const area = (p.areas ?? []).map((a) => AREA_LABEL[a] ?? a).join('+') || '—'
-    const kb = p.onboarded ? (p.kbEntries !== undefined ? `已接入（${p.kbEntries} 条）` : '已接入') : '未接入'
-    lines.push(`| \`${p.dir}/\` | ${area} | ${p.stack || '—'} | ${kb} |`)
+    const route = (p.areas ?? [])
+      .flatMap((a) => (a === 'fe' || a === 'be' ? [`kb/${a}/`] : []))
+      .sort()
+      .join(' + ') || 'kb/'
+    lines.push(`| \`${p.dir}/\` | ${area} | ${p.stack || '—'} | ${route} |`)
   }
   lines.push(
     '',
-    '## 知识分层（业务共享 docs + 各仓库自持 kb）', '',
+    '## 知识分层（根级统管：docs 共享 + kb 按区域分桶）', '',
     '| 资产 | 位置 | 随哪个 git 走 | 维护方式 |',
     '|---|---|---|---|',
     '| 业务需求 / 系统设计 / 决策日志 | `docs/`（工作区仓库根） | **工作区仓库** | 跨端需求一份文档，前后端共用；设计含契约（业务语义层） |',
-    '| 代码知识（组件/公共方法/接线/规范） | 各子仓库 `kb/` | **各子仓库** | 随代码同一个 commit，各自保鲜门禁校验 |',
-    '| agent 项目记忆（术语/风格/调用/踩坑/偏好） | 各子仓库根 `MEMORY.md` | **各子仓库** | 会话随手追加一行，随代码同一个 commit（经验随代码仓库走，不共享） |',
+    '| 代码知识（域/流程/接线/规范/组件） | `kb/`（工作区根，**本地模式不入库**） | 不入库 | 基线见 `kb/.manifest.json` 的 `repos`（逐子仓库）；`aidp writeback` 回写、`aidp check` 自检 |',
+    '| agent 项目记忆（术语/风格/调用/踩坑/偏好） | 根 `MEMORY.md` | **工作区仓库** | 会话随手追加一行；提交由人审 |',
     '',
-    '回写分层：改代码 → 更新该仓库 kb（门禁校验，代码与 kb 同 commit）；业务需求、系统设计、契约语义变化 → 更新本工作区 `docs/`（在**工作区仓库**单独 commit）。一个跨端需求 = 子仓库各一个 commit + 工作区 docs 一个 commit。',
+    '回写分层：改代码 → `aidp writeback --path <工作区根>` 回写根级 kb 并推进基线；业务需求、系统设计、契约语义变化 → 更新 `docs/`（在**工作区仓库**单独 commit）。',
     '',
     '## 开发纪律（在本工作区干活的 AI 会话必读）',
     '',
-    '1. **先读目标仓库的协议**：改动任何子目录前，先读该仓库根的 `AGENTS.md` 与相关 `kb/` 文档；没有 `kb/`（未接入）的仓库先执行 aidp 接入（kb-onboard），不要绕过。',
-    '2. **跨端需求顺序**：多仓库联动时先改后端/服务方（对外契约的权威定义方），再改前端/消费方对接；契约有变必须同步该仓库 kb 的接线契约文档（`kb/*/apis/`）。',
-    '3. **提交纪律**：变更在**所属子仓库内**提交（`git -C <子目录> add/commit`）；各仓库各挂各的 kb 保鲜门禁，**代码与 kb 同一个 commit**；跨端需求 = 每仓库各一个 commit + 业务文档变化在工作区仓库一个 commit，不留"提醒用户自己提交"的尾巴；push 一律留人审。',
-    '4. **门禁拦截时**：说明该仓库 kb 没跟上代码，按该仓库 AGENTS.md 的回写协议补齐后重试；确属无需沉淀，用户明示后才可 `AIDP_CHECK=warn` 放行。',
-    '5. **结构变化**（子仓库增删）后重新生成本文件：`aidp workspace --path "<工作区根>"`。',
+    '1. **会话以工作区根为工作目录**：先读本文件与 `kb/README.md`；改后端先读 `kb/be/` 相关条目、改前端先读 `kb/fe/`（公共方法查 `kb/<区域>/common.md`，外部接线查 `kb/<区域>/apis/`），禁止跳过 kb 按通用风格写码。',
+    '2. **跨端需求顺序**：先改后端/服务方（对外契约的权威定义方），再改前端/消费方对接；契约有变必须同步 `kb/be/apis/` 接线契约文档。',
+    '3. **提交纪律**：代码变更在**所属子仓库内**提交（`git -C <子目录> add/commit`；子仓库主干禁直改，先建功能分支，门禁全绿后 `merge --no-ff` 回主干）；push 一律留人审。kb/AGENTS 本地模式不入库，不随 git 提交。',
+    '4. **保鲜门禁**：`aidp check --path <工作区根>`——本地模式按 `kb/.manifest.json` 的 `repos` 逐子仓库判定；知识相关源码变更未回写 → 拦截，跑 `aidp writeback` 后放行；确属无需沉淀，用户明示后才可 `AIDP_CHECK=warn` 放行。',
+    '5. **接入/回写全部在工作区根执行**：`aidp analyze --path <工作区根>`（kb 自动按子仓库分 be/fe 区）；子仓库不放任何治理文件，也不单独接入。',
+    '6. **结构变化**（子仓库增删）后重新生成本文件：`aidp workspace --path "<工作区根>"`。',
     '',
     '> 本文件由 aidp 工作区模式生成；工作区仓库只管 docs/ 与本文件，代码子仓库被 .gitignore 排除。',
   )
@@ -273,6 +279,32 @@ export interface WorkspaceGroup {
   root: string
   name: string
   projectRoots: string[]
+}
+
+/**
+ * 多仓库工作区的代码子仓库：一级子目录中的独立 git 仓库（子目录含 .git）。
+ * 集中式形态（根级 kb 统管）的判定特征——工作区根自己可能也持有 kb/.manifest.json，
+ * 因此不能用 detectWorkspace（它把"自身是项目"的目录排除），这里只认子目录独立仓库这一硬特征。
+ */
+export function workspaceRepos(dir: string): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !e.name.startsWith('.') && existsSync(path.join(dir, e.name, '.git')))
+      .map((e) => e.name)
+      .sort()
+  } catch {
+    return []
+  }
+}
+
+/** 收集各代码子仓库当前 HEAD（写 manifest.repos 逐仓基线用）；无子仓库返回 {} */
+export async function collectRepoHeads(root: string): Promise<Record<string, string>> {
+  const heads: Record<string, string> = {}
+  for (const dir of workspaceRepos(root)) {
+    const head = await gitHead(path.join(root, dir))
+    if (head) heads[dir] = head
+  }
+  return heads
 }
 
 /**

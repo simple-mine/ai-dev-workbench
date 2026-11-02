@@ -5,6 +5,16 @@ import { gitAnchorCommit, gitChangedSince, gitGrepFiles, gitHead, gitIsNewer, gi
 
 export type CheckStatus = 'fresh' | 'stale' | 'no-kb' | 'no-anchor' | 'not-a-repo'
 
+/** 多仓库工作区（根级 kb 统管）下单个子仓库的判定明细 */
+export interface RepoCheck {
+  dir: string
+  /** 该仓基线（manifest.repos[dir].head） */
+  head: string
+  /** 基线以来的知识相关变更（路径带 <dir>/ 前缀，相对工作区根） */
+  relevant: ChangedFile[]
+  stale: boolean
+}
+
 export interface CheckResult {
   status: CheckStatus
   /** 自知识锚点以来变更的全部源码文件（不含 kb/docs 侧产物） */
@@ -21,6 +31,8 @@ export interface CheckResult {
   anchor: string
   head: string
   project: string
+  /** 多仓库工作区模式：逐子仓库判定明细（路径带 <dir>/ 前缀） */
+  repos?: RepoCheck[]
 }
 
 /** 知识侧路径：这些的变更视为知识同步动作，不算源码变更 */
@@ -39,7 +51,10 @@ export function isKbArtifact(p: string): boolean {
 /**
  * kb 保鲜门禁。与 scaffold/check-script.ts 的单文件版同算法——改这里必须同步改那边。
  *
- * 双模式（按 kb/ 是否已 git 跟踪自动判定）：
+ * 三种模式（按 kb/ 是否已 git 跟踪与 manifest.repos 自动判定）：
+ * - 多仓库工作区（本地模式 + manifest.repos 非空，根级 kb 统管）：代码在各子仓库独立 git 里，
+ *   逐子仓库按各自基线（repos[dir].head）判定——基线以来知识相关变更未回写 → stale；
+ *   相关性 grep（根 kb/docs 引用）以「<子目录>/<子仓库内路径>」在根上执行。
  * - git 模式（kb 已入库）：锚点 = kb/docs 侧最后一次提交；知识相关性 = 文件被 kb/docs 引用（git grep）
  *   或位于启发式知识目录；同步判定 = kb 侧最后变更不早于知识相关源码的最后变更（工作区未提交变更视为最新）。
  * - 本地模式（kb 不入库，决策 B）：锚点 = manifest.head（生成/回写时记录的源码 HEAD）；
@@ -60,9 +75,60 @@ export async function checkKbFreshness(projectRoot: string): Promise<CheckResult
     project,
   }
   if (!existsSync(path.join(projectRoot, 'kb'))) return { ...base, status: 'no-kb' }
-  if (head === '') return { ...base, status: 'not-a-repo' }
+  const manifest = loadManifest(projectRoot)
   const kbTracked = (await gitLsFiles(projectRoot, ['kb'])).length > 0
-  const manifestHead = kbTracked ? '' : loadManifest(projectRoot).head
+
+  // 多仓库工作区（根级 kb 统管）：逐子仓库按 repos 基线判定，不依赖根仓库 git
+  const repoBaselines = Object.entries(manifest.repos).filter(([dir]) => existsSync(path.join(projectRoot, dir)))
+  if (!kbTracked && repoBaselines.length > 0) {
+    const repoChecks: RepoCheck[] = []
+    const relevantAll: ChangedFile[] = []
+    const sourceAll: ChangedFile[] = []
+    let irrelevant = 0
+    for (const [dir, baseline] of repoBaselines) {
+      const repoRoot = path.join(projectRoot, dir)
+      const anchor = baseline.head
+      const withPrefix = (c: ChangedFile): ChangedFile => ({ status: c.status, path: `${dir}/${c.path}` })
+      const changed = (await gitChangedSince(repoRoot, anchor)).filter((c) => !isKbArtifact(c.path))
+      if (changed.length === 0) continue
+      // 引用 grep 在工作区根跑：kb 文档里的证据路径形如 <子目录>/<子仓库内路径>
+      const toGrep = changed.filter((c) => !HEURISTIC_DIR_RE.test(c.path)).slice(0, 100)
+      const grepResults = await Promise.all(
+        toGrep.map((c) => gitGrepFiles(projectRoot, `${dir}/${c.path}`, ['kb', 'docs', 'AGENTS.md'])),
+      )
+      const hit = new Set<string>()
+      for (let i = 0; i < toGrep.length; i += 1) {
+        if ((grepResults[i] ?? []).length > 0) hit.add(toGrep[i]?.path ?? '')
+      }
+      const relevant = changed.filter((c) => hit.has(c.path) || HEURISTIC_DIR_RE.test(c.path))
+      sourceAll.push(...changed.map(withPrefix))
+      if (relevant.length === 0) {
+        irrelevant += changed.length
+        continue
+      }
+      // 同单仓本地模式：相关文件最后变更 worktree → stale；已提交且不晚于基线 → fresh
+      const srcRef = await gitLastTouch(
+        repoRoot,
+        relevant.map((c) => c.path).slice(0, 100),
+      )
+      const stale = srcRef === 'worktree' || (srcRef !== anchor && !(await gitIsNewer(repoRoot, srcRef, anchor)))
+      repoChecks.push({ dir, head: anchor, relevant: relevant.map(withPrefix), stale })
+      if (stale) relevantAll.push(...relevant.map(withPrefix))
+    }
+    return {
+      ...base,
+      status: relevantAll.length > 0 ? 'stale' : 'fresh',
+      sourceChanged: sourceAll,
+      relevant: relevantAll,
+      irrelevantCount: irrelevant,
+      kbRef: 'repos-baseline',
+      srcRef: relevantAll.length > 0 ? 'worktree-or-newer' : '',
+      repos: repoChecks,
+    }
+  }
+
+  if (head === '') return { ...base, status: 'not-a-repo' }
+  const manifestHead = kbTracked ? '' : manifest.head
   const anchor = manifestHead || (await gitAnchorCommit(projectRoot, KB_SIDE_PATHS))
   if (!anchor) return { ...base, status: 'no-anchor' }
 

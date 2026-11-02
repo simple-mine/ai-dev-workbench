@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { generateKb } from '../kbgen/generate.js'
 import { emptyBundle } from '../model/facts.js'
-import { detectWorkspace, ensureWorkspaceAgents, groupWorkspaces, renderWorkspaceAgents, sharedNamePrefix } from './index.js'
+import { detectWorkspace, ensureWorkspaceAgents, groupWorkspaces, renderWorkspaceAgents, sharedNamePrefix, workspaceRepos } from './index.js'
 
 const base = mkdtempSync(path.join(tmpdir(), 'aidp-workspace-'))
 afterAll(() => rmSync(base, { recursive: true, force: true }))
@@ -35,7 +35,7 @@ describe('工作区探测（detectWorkspace）', () => {
     expect(detectWorkspace(projectRoot)).toBeNull()
   })
 
-  it('已接入（kb）与未接入混排：onboarded 标记正确，渲染含状态表', () => {
+  it('已接入（kb）与未接入混排：onboarded 标记正确，渲染为根级 kb 统管（集中式）', () => {
     const ws = makeDir('group-c', [])
     makeDir(path.join('group-c', 'old-svc'), ['go.mod', path.join('kb', '.manifest.json')])
     makeDir(path.join('group-c', 'new-web'), ['package.json'])
@@ -43,10 +43,13 @@ describe('工作区探测（detectWorkspace）', () => {
     expect(detected?.projects.find((p) => p.dir === 'old-svc')?.onboarded).toBe(true)
     expect(detected?.projects.find((p) => p.dir === 'new-web')?.onboarded).toBe(false)
     const md = renderWorkspaceAgents(detected!)
-    expect(md).toContain('group-c 工作区（2 个独立仓库）')
+    expect(md).toContain('group-c 工作区（2 个独立仓库 · 根级 kb 统管）')
     expect(md).toContain('`old-svc/`')
-    expect(md).toContain('未接入')
+    expect(md).toContain('唯一的 AGENTS.md')
     expect(md).toContain('git -C')
+    // 集中式话术：不再有分布式表述
+    expect(md).not.toContain('各自独立维护')
+    expect(md).not.toContain('未接入')
   })
 })
 
@@ -64,6 +67,7 @@ describe('工作区路由生成（ensureWorkspaceAgents）', () => {
     expect(agents).toContain('知识分层')
     expect(agents).toContain('工作区仓库')
     expect(agents).toContain('MEMORY.md')
+    expect(agents).toContain('kb 落工作区根，按区域分桶')
     const gi = readFileSync(path.join(ws, '.gitignore'), 'utf8')
     expect(gi).toContain('be/')
     expect(gi).toContain('fe/')
@@ -99,6 +103,17 @@ describe('工作区路由生成（ensureWorkspaceAgents）', () => {
     const plain = makeDir('group-e/not-ws', [])
     makeDir(path.join('group-e/not-ws', 'solo'), ['go.mod'])
     expect(await ensureWorkspaceAgents(plain)).toBeNull()
+  })
+})
+
+describe('多仓库工作区子仓库发现（workspaceRepos）', () => {
+  it('一级子目录中含 .git 的才算代码子仓库；隐藏目录跳过', () => {
+    const ws = makeDir('group-repos', [])
+    makeDir(path.join('group-repos', 'server'), ['pom.xml', path.join('.git', 'config')])
+    makeDir(path.join('group-repos', 'web'), ['package.json', path.join('.git', 'config')])
+    makeDir(path.join('group-repos', 'docs-only'), ['index.md'])
+    makeDir(path.join('group-repos', '.cache'), [path.join('.git', 'config')])
+    expect(workspaceRepos(ws)).toEqual(['server', 'web'])
   })
 })
 

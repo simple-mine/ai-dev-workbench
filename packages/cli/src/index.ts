@@ -34,11 +34,14 @@ import {
   saveProbe,
   saveUnitOutput,
   scanFleet,
+  collectRepoHeads,
+  workspaceRepos,
   unitOutputAbsPath,
   walkFiles,
   worklistPath,
   WORKSPACE_AGENTS_MARK,
   deletedSourceFiles,
+  REPOS_BASELINE,
   type FactsBundle,
   type ProbeReport,
   type UnitOutput,
@@ -110,14 +113,21 @@ program
     console.log(`  下一步：aidp analyze --path "${root}"`)
   })
 
-/** 回写区间默认起点：git 模式（kb 已入库）取知识侧最后提交；本地模式优先 manifest.head */
+/** 回写区间默认起点：多仓库工作区（repos 非空）逐仓基线；git 模式（kb 已入库）取知识侧最后提交；本地模式优先 manifest.head */
 async function defaultWritebackSince(rootPath: string): Promise<string> {
+  const manifest = loadManifest(rootPath)
+  if (Object.keys(manifest.repos).length > 0) return REPOS_BASELINE
   const kbTracked = (await gitLsFiles(rootPath, ['kb'])).length > 0
   if (!kbTracked) {
-    const manifestHead = loadManifest(rootPath).head
+    const manifestHead = manifest.head
     if (manifestHead) return manifestHead
   }
   return gitAnchorCommit(rootPath, KB_SIDE_PATHS)
+}
+
+/** 回写区间起点展示/标题：多仓哨兵 → 「逐仓基线」；ref → 截断 */
+function sinceLabel(since: string): string {
+  return since === REPOS_BASELINE ? '逐仓基线' : since.slice(0, 12)
 }
 
 /* -------------------------------- analyze ------------------------------- */
@@ -146,6 +156,8 @@ function mergeAndGenerate(
     includeAgents?: boolean
     changelogTitle: string
     head: string
+    /** 多仓库工作区：各子仓库 HEAD（写 manifest.repos 逐仓基线） */
+    repoHeads?: Record<string, string>
     unitTotal: number
   },
 ): void {
@@ -183,6 +195,7 @@ function mergeAndGenerate(
     onlyEntryIds: opts.onlyEntryIds,
     includeAgents: opts.includeAgents,
     head: opts.head,
+    repoHeads: opts.repoHeads,
   })
   console.log(`  kb 生成：写入 ${report.written.length} · 不变 ${report.unchanged.length} · 保护 ${report.protected.length}${opts.dryRun ? '（dry-run，未落盘）' : ''}`)
   for (const p of report.protected) console.log(`    ! 保护 ${p.path}（${p.reason === 'curated' ? '人工润色过' : '人工文件'}）`)
@@ -244,6 +257,7 @@ program
         engine: 'agent',
         changelogTitle: `analyze · ${project}（agent 引擎合并）`,
         head: probe.git.head,
+        repoHeads: await collectRepoHeads(rootPath),
         unitTotal: units.length,
       })
       const mergedKbTracked = (await gitLsFiles(rootPath, ['kb'])).length > 0
@@ -283,6 +297,7 @@ program
         engine: 'sdk',
         changelogTitle: `analyze · ${project}（sdk 引擎）`,
         head: probe.git.head,
+        repoHeads: await collectRepoHeads(rootPath),
         unitTotal: units.length,
       })
       if (!opts.dryRun) {
@@ -359,11 +374,12 @@ program
         engine: 'agent',
         onlyEntryIds: only,
         includeAgents: false,
-        changelogTitle: `writeback · ${since.slice(0, 12)}..${plan.head.slice(0, 12)}`,
+        changelogTitle: `writeback · ${sinceLabel(since)}..${sinceLabel(plan.head)}`,
         head: plan.head,
+        repoHeads: await collectRepoHeads(rootPath),
         unitTotal: units.length,
       })
-      console.log(`✓ 回写完成；知识锚点推进到 ${plan.head.slice(0, 12)}`)
+      console.log(`✓ 回写完成；${plan.since === REPOS_BASELINE ? '逐仓基线已推进（manifest.repos）' : `知识锚点推进到 ${plan.head.slice(0, 12)}`}`)
       return
     }
 
@@ -374,7 +390,7 @@ program
       console.log('✓ 区间内没有代码变更，无需回写')
       return
     }
-    console.log(`区间 ${since.slice(0, 12)}..${plan.head.slice(0, 12)}：新增 ${plan.added.length} · 修改 ${plan.modified.length} · 删除 ${plan.deleted.length}`)
+    console.log(`区间 ${sinceLabel(since)}..${sinceLabel(plan.head)}：新增 ${plan.added.length} · 修改 ${plan.modified.length} · 删除 ${plan.deleted.length}`)
     for (const p of plan.affectedPaths) console.log(`  受影响：${p}`)
     for (const f of plan.unmappedFiles) console.log(`  未登记（候选新知识）：${f}`)
     if (plan.uncommitted > 0) console.log(`! 工作区还有 ${plan.uncommitted} 个未提交变更（回写只看已提交区间）`)
@@ -409,11 +425,12 @@ program
         engine: 'sdk',
         onlyEntryIds: only,
         includeAgents: false,
-        changelogTitle: `writeback · ${since.slice(0, 12)}..${plan.head.slice(0, 12)}`,
+        changelogTitle: `writeback · ${sinceLabel(since)}..${sinceLabel(plan.head)}`,
         head: plan.head,
+        repoHeads: await collectRepoHeads(rootPath),
         unitTotal: units.length,
       })
-      console.log(`✓ 回写完成；知识锚点推进到 ${plan.head.slice(0, 12)}`)
+      console.log(`✓ 回写完成；${plan.since === REPOS_BASELINE ? '逐仓基线已推进（manifest.repos）' : `知识锚点推进到 ${plan.head.slice(0, 12)}`}`)
       return
     }
 
@@ -479,7 +496,7 @@ program
   .description('治理文件同步（零 AI 成本）：用缓存事实重渲染 AGENTS.md 与索引页 + 种子 MEMORY.md + 托管脚手架——模板升级/新能力上线时，已初始化项目跑这个，不重跑 analyze')
   .option('--path <dir>', '项目根（默认 cwd 向上找 .aidp/kb 标记）')
   .option('--dry-run', '只打印将变化的文件，不写盘')
-  .action((opts: RefreshOpts) => {
+  .action(async (opts: RefreshOpts) => {
     const rootPath = resolveProjectRoot(opts.path)
     const manifest = loadManifest(rootPath)
     const probe = loadProbe(rootPath)
@@ -496,6 +513,8 @@ program
       dryRun: opts.dryRun,
       includeAgents: true,
       onlyEntryIds: new Set(),
+      // 多仓库工作区：顺手重盖各子仓库基线（存量项目无 repos → 本次补上即进入多仓库门禁模式）
+      repoHeads: await collectRepoHeads(rootPath),
     })
     console.log(`  治理文件：AGENTS.md ${report.agents} · 索引写入 ${report.written.filter((p) => p !== 'AGENTS.md').length} · 不变 ${report.unchanged.length} · 保护 ${report.protected.length}${opts.dryRun ? '（dry-run，未落盘）' : ''}`)
     for (const p of report.protected) console.log(`    ! 保护 ${p.path}（${p.reason === 'curated' ? '人工润色过' : '人工文件'}）`)
@@ -503,8 +522,16 @@ program
     if (!opts.dryRun) {
       appendChangelog(rootPath, {
         title: `refresh · 治理文件同步 · ${project}`,
-        lines: [`AGENTS.md ${report.agents}；MEMORY.md ${scaffold.memory}`],
+        lines: [
+          `AGENTS.md ${report.agents}；MEMORY.md ${scaffold.memory}`,
+          ...(Object.keys(report.manifest.repos).length > 0
+            ? [`逐仓基线重盖：${Object.entries(report.manifest.repos).map(([d, b]) => `${d}@${b.head.slice(0, 8)}`).join(' ')}`]
+            : []),
+        ],
       })
+      if (Object.keys(report.manifest.repos).length > 0) {
+        console.log(`  逐仓基线：${Object.entries(report.manifest.repos).map(([d, b]) => `${d}@${b.head.slice(0, 8)}`).join(' · ')}`)
+      }
       const parentAgents = path.join(rootPath, '..', 'AGENTS.md')
       if (existsSync(parentAgents) && readFileSync(parentAgents, 'utf8').includes(WORKSPACE_AGENTS_MARK)) {
         console.log(`  工作区路由不含在本次同步：另跑 pnpm --dir "${platformRoot()}" aidp workspace --path "${path.dirname(rootPath)}"`)
@@ -538,7 +565,17 @@ program
     }
     if (result.status === 'stale') {
       if (opts.quiet) console.error(`[aidp] kb 已过期：${result.relevant.length} 个知识相关文件变更未回写`)
-      else {
+      else if (result.repos && result.repos.length > 0) {
+        console.error(`✗ ${label}：kb 已过期（多仓库工作区，逐仓基线判定）`)
+        for (const repo of result.repos) {
+          if (!repo.stale) continue
+          console.error(`    [${repo.dir}] 基线 ${repo.head.slice(0, 8)} 以来：`)
+          for (const c of repo.relevant.slice(0, 20)) console.error(`      ${c.status} ${c.path}`)
+          if (repo.relevant.length > 20) console.error(`      … 共 ${repo.relevant.length} 个`)
+        }
+        if (result.irrelevantCount > 0) console.error(`  （另有 ${result.irrelevantCount} 个知识无关变更已豁免）`)
+        console.error(`  回写：aidp writeback --path "${rootPath}"（推进逐仓基线）；本次确属无需沉淀可用 AIDP_CHECK=warn 放行`)
+      } else {
         console.error(`✗ ${label}：kb 已过期（自知识锚点 ${result.anchor.slice(0, 12)} 起有知识相关变更，kb 侧无同步）`)
         for (const c of result.relevant.slice(0, 20)) console.error(`    ${c.status} ${c.path}`)
         if (result.relevant.length > 20) console.error(`    … 共 ${result.relevant.length} 个`)
@@ -619,11 +656,11 @@ program
       die(`不是多仓库工作区（${dir} 自身是项目/仓库，或其下不足 2 个独立项目）`)
     }
     const { workspace, file, action } = report
-    console.log(`✓ 工作区 ${workspace.name}：${workspace.projects.length} 个独立仓库`)
+    console.log(`✓ 工作区 ${workspace.name}：${workspace.projects.length} 个独立仓库（根级 kb 统管）`)
     for (const p of workspace.projects) {
       const area = (p.areas ?? []).join('+') || '?'
-      const kb = p.onboarded ? `kb ${p.kbEntries ?? '?'} 条` : '未接入'
-      console.log(`    ${p.dir}/  [${area}${p.stack ? ' · ' + p.stack : ''}]  ${kb}`)
+      const route = (p.areas ?? []).flatMap((a) => (a === 'fe' || a === 'be' ? [`kb/${a}/`] : [])).sort().join('+') || 'kb/'
+      console.log(`    ${p.dir}/  [${area}${p.stack ? ' · ' + p.stack : ''}]  → ${route}`)
     }
     const label: Record<string, string> = {
       created: '已生成',
@@ -634,7 +671,9 @@ program
     console.log(`  AGENTS.md：${label[action]} → ${file}${opts.dryRun ? '（dry-run，未落盘）' : ''}`)
     if (report.git === 'initialized') console.log('  工作区仓库：git init 完成（只管 docs/ 与 AGENTS.md，代码子仓库已 gitignore）')
     if (report.docsSeeds.length > 0) console.log(`  共享 docs 种子：${report.docsSeeds.join('、')}`)
-    console.log(`  下一步：子仓库各自接入（aidp analyze --path <子仓库>，不建 docs，业务文档统一落本工作区 docs/）；在 ZCode 打开工作区根即可按路由开发`)
+    const rootKb = loadManifest(dir)
+    const kbState = rootKb.entries.length > 0 ? `根级 kb 已接入（${rootKb.entries.length} 条，区域分桶）` : '根级 kb 未接入'
+    console.log(`  下一步：${kbState}${rootKb.entries.length > 0 ? '' : `——整体接入：aidp analyze --path "${dir}"（kb 落工作区根，自动按子仓库分 be/fe 区）`}；子仓库不放任何治理文件；在 ZCode 打开工作区根即可按路由开发`)
   })
 
 /* -------------------------------- doctor -------------------------------- */

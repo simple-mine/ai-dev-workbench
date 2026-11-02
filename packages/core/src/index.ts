@@ -97,8 +97,8 @@ export {
 export type { AgentsRenderOptions, KbKind } from './kbgen/render.js'
 
 export { checkKbFreshness, isKbArtifact, KB_SIDE_PATHS } from './writeback/check.js'
-export type { CheckResult, CheckStatus } from './writeback/check.js'
-export { deletedSourceFiles, planWriteback } from './writeback/index.js'
+export type { CheckResult, CheckStatus, RepoCheck } from './writeback/check.js'
+export { deletedSourceFiles, planWriteback, REPOS_BASELINE } from './writeback/index.js'
 export type { WritebackPlan } from './writeback/index.js'
 export { sanitizeDomainEvidence, sanitizeFlowEvidence, refHitsRange } from './analyze/evidence.js'
 export type { EvidenceDrop } from './analyze/evidence.js'
@@ -115,11 +115,13 @@ export type { CandidateProject, FleetProject } from './scan/index.js'
 
 export {
   WORKSPACE_AGENTS_MARK,
+  collectRepoHeads,
   detectWorkspace,
   describeWorkspace,
   ensureWorkspaceAgents,
   groupWorkspaces,
   renderWorkspaceAgents,
   sharedNamePrefix,
+  workspaceRepos,
 } from './workspace/index.js'
 export type { WorkspaceAgentsReport, WorkspaceGroup, WorkspaceInfo, WorkspaceProject } from './workspace/index.js'

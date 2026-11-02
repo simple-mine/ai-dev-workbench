@@ -62,6 +62,8 @@ export interface GenerateOptions {
   includeAgents?: boolean
   /** 本次生成对应的源码 HEAD：写入 manifest.head，本地模式（kb 不入库）门禁以此为知识基线 */
   head?: string
+  /** 多仓库工作区（根级 kb 统管）：各子仓库当前 HEAD，写入 manifest.repos 逐仓基线；单仓库项目不传 */
+  repoHeads?: Record<string, string>
 }
 
 export interface ProtectedFile {
@@ -271,11 +273,18 @@ export function generateKb(
     }
   }
 
+  const repos: Record<string, { head: string }> = { ...old.repos }
+  if (opts.repoHeads) {
+    for (const [dir, head] of Object.entries(opts.repoHeads)) {
+      if (head) repos[dir] = { head }
+    }
+  }
   const manifest: KbManifest = {
     version: 1,
     project,
     updatedAt: new Date().toISOString(),
     head: opts.head ?? old.head,
+    repos,
     entries: nextEntries.sort((a, b) => a.path.localeCompare(b.path)),
   }
   if (!opts.dryRun) saveManifest(projectRoot, manifest)

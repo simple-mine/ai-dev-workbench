@@ -25,9 +25,14 @@ export interface WritebackPlan {
   hasKb: boolean
 }
 
+/** 多仓库工作区（根级 kb 统管）回写区间哨兵：变更起点 = manifest.repos 各子仓库基线，非单一 ref */
+export const REPOS_BASELINE = 'repos-baseline'
+
 /**
  * 规划一次回写：git 变更 → kb 条目映射。纯确定性，不调 AI。
  * 映射依据 = kb 文档本体（被变更路径"引用"的文档，git grep），manifest 只作 id→path 索引加速。
+ * 多仓库工作区（manifest.repos 非空）：变更按子仓库聚合（git -C 各自仓库 基线..HEAD），
+ * 路径带 <子目录>/ 前缀（与根 kb 文档里的证据路径同形），映射逻辑复用。
  */
 export async function planWriteback(
   project: string,
@@ -57,6 +62,28 @@ export async function planWriteback(
     hasKb,
   }
 
+  // 多仓库工作区：逐子仓库聚合变更（since 哨兵或缺省 → 各仓取 repos 基线；显式 ref 对各仓尝试）
+  const repoDirs = Object.keys(manifest.repos).filter((d) => existsSync(path.join(projectRoot, d)))
+  if (repoDirs.length > 0) {
+    const changed: ChangedFile[] = []
+    let uncommittedSum = uncommitted
+    for (const dir of repoDirs) {
+      const repoRoot = path.join(projectRoot, dir)
+      const sinceRef = opts.since && opts.since !== REPOS_BASELINE ? opts.since : (manifest.repos[dir]?.head ?? '')
+      if (!sinceRef) continue
+      const list = (await gitChangedFiles(repoRoot, sinceRef, 'HEAD')).filter((c) => !isKbArtifact(c.path))
+      changed.push(...list.map((c) => ({ status: c.status, path: `${dir}/${c.path}` })))
+      uncommittedSum += await gitUncommittedCount(repoRoot)
+    }
+    const mapped = await mapChanges(projectRoot, changed, new Map(manifest.entries.map((e) => [e.path, e.id])))
+    return {
+      ...base,
+      since: opts.since && opts.since !== REPOS_BASELINE ? opts.since : REPOS_BASELINE,
+      uncommitted: uncommittedSum,
+      ...mapped,
+    }
+  }
+
   if (head === '') return base
   const since = opts.since ?? ''
   if (!since) return { ...base, head }
@@ -67,6 +94,21 @@ export async function planWriteback(
   )
 
   const manifestByPath = new Map(manifest.entries.map((e) => [e.path, e.id]))
+  const mapped = await mapChanges(projectRoot, changed, manifestByPath)
+
+  return {
+    ...base,
+    since,
+    ...mapped,
+  }
+}
+
+/** 变更 → kb 条目映射：被变更路径"引用"的 kb 文档（git grep 本体）；无引用且非删除 → 候选新知识。单仓/多仓共用（多仓路径带 <子目录>/ 前缀，与 kb 证据路径同形） */
+async function mapChanges(
+  projectRoot: string,
+  changed: ChangedFile[],
+  manifestByPath: Map<string, string>,
+): Promise<Pick<WritebackPlan, 'changed' | 'added' | 'modified' | 'deleted' | 'affectedEntryIds' | 'affectedPaths' | 'unmappedFiles'>> {
   const affectedIds = new Set<string>()
   const affectedPaths = new Set<string>()
   const unmapped: string[] = []
@@ -85,8 +127,6 @@ export async function planWriteback(
   }
 
   return {
-    ...base,
-    since,
     changed,
     added: changed.filter((c) => c.status === 'A'),
     modified: changed.filter((c) => c.status === 'M'),
