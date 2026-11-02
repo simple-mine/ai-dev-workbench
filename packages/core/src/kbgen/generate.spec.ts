@@ -220,6 +220,8 @@ describe('kb 生成器', () => {
     expect(text).toContain('规范优先级链')
     expect(text).toContain('交付门禁')
     expect(text).toContain('npm run build')
+    expect(text).toContain('自测：需求验收条款逐条落测试桩')
+    expect(text).toContain('未自测禁止提交')
     expect(text).toContain('Git 协议')
     expect(text).toContain('merge --no-ff')
     expect(text).toContain('代码底线')

@@ -492,7 +492,8 @@ export function renderAgentsMd(
   lines.push('1. 需求先落文档：`' + docs + '/requirements/<日期-主题>.md`（目标/背景/验收条款）')
   lines.push('2. 方案：涉及结构/接口/数据模型变更的，先写或改 `' + docs + '/design/` 对应文档，**人审通过再动码**')
   lines.push('3. 开发：按 kb 路由复用公共方法与组件，按 `kb/standards.md` 落码')
-  lines.push('4. 回写：更新受影响 kb 条目与设计文档，有决策追加 `decisions.md` → **与代码同一个 commit**（门禁校验）')
+  lines.push('4. 自测：需求验收条款逐条落测试桩（可执行测试用例，**与代码同一个 commit**），跑测试桩 + 交付门禁全绿并留存输出证据；未自测禁止提交')
+  lines.push('5. 回写：更新受影响 kb 条目与设计文档，有决策追加 `decisions.md` → **与代码同一个 commit**（门禁校验）')
   lines.push('')
 
   lines.push('## Git 协议', '')
