@@ -104,7 +104,7 @@ export { sanitizeDomainEvidence, sanitizeFlowEvidence, refHitsRange } from './an
 export type { EvidenceDrop } from './analyze/evidence.js'
 export type { DomainFact, DomainItem, FlowEndpoint, FlowFact, FlowStep } from './model/facts.js'
 
-export { ensureScaffold, projectMemorySeed, seedProjectMemory } from './scaffold/index.js'
+export { ensureScaffold, ensureMemoryGuard, projectMemorySeed, seedProjectMemory } from './scaffold/index.js'
 export type { ScaffoldReport } from './scaffold/index.js'
 
 export { harvestHostMemory, renderHarvestDraft, MEMORY_CATEGORY_LABEL } from './memory/index.js'

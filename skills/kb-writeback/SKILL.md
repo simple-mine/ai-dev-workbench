@@ -15,7 +15,7 @@ kb、设计文档、决策日志全部随项目 git 走；保鲜由仓库内 `.g
    命中的即受影响文档。没有命中的变更文件 → 候选新知识（评估是否值得新建条目：新公共方法→kb/&lt;区域&gt;/common.md 登记；新接线→kb/&lt;区域&gt;/apis/&lt;服务&gt;/ 新契约；新组件→组件文档+区域总账）。
 3. **语义更新**（逐篇）：
    - kb 条目：更新 API 面/方法签名/接口表等事实，保持文档原有结构与 frontmatter；
-   - 设计文档：结构/接口/数据模型有变的，同步 `docs/design/` 对应文档并在 `docs/design/index.md` 登记（新文档才需登记）；
+   - 设计文档：结构/接口/数据模型有变的，原地重写所属主题目录内 `design.md`（设计只留当前有效版，被取代旧版删除，历史在 git）；新主题目录才需在 `docs/README.md` 登记表补行；
    - 有决策（含被否方案）→ 追加 `docs/process/decisions.md`（append-only）。
 4. **变更日志**：追加 `kb/.changelog.md`（`## 日期 · 主题` + 变更要点）。
 5. **同 commit 提交**：`git add -A && git commit`（`type(scope): subject`，按 AGENTS.md Git 协议）。pre-commit 门禁会校验；确属无需沉淀的用户可 `AIDP_CHECK=warn` 放行。
