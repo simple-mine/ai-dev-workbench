@@ -472,25 +472,27 @@ export function renderAgentsMd(
 
   const docs = opts.docsRoot ?? 'docs'
   if (opts.docsRoot) {
-    lines.push('## 文档体系（工作区共享：需求 / 设计 / 过程）', '')
+    lines.push('## 文档体系（工作区共享：按需求/bug 主题聚合）', '')
     lines.push('> 本仓库在多仓库工作区内：业务文档统一放工作区仓库 `' + docs + '/`（前后端共用一份，随工作区 git 提交）；本仓库只维护 kb/。', '')
   } else {
-    lines.push('## 文档体系（项目自管：需求 / 设计 / 过程）', '')
+    lines.push('## 文档体系（项目自管：按需求/bug 主题聚合）', '')
   }
   lines.push('```')
   lines.push(docs + '/')
-  lines.push('├── requirements/        每需求一篇（需求来源不限：用户提出/缺陷转化/会议结论；先落文档再开发，kebab-case 命名）')
-  lines.push('├── design/              每业务域/大特性一篇设计文档 + index.md 登记（改设计先改文档）')
-  lines.push('└── process/decisions.md append-only 决策日志：[日期][主题] 决策 → 理由（含被否方案）')
+  lines.push('├── README.md            主题总登记表：每行一个主题目录（类型 req/bug + 主题 + 状态 + 日期）')
+  lines.push('├── process/decisions.md append-only 决策日志：[日期][主题] 决策 → 理由（含被否方案）')
+  lines.push('├── <日期>-<主题>/        一个需求一个目录：requirement.md 任务书 / design.md 当前设计 / test-report.md / assets/')
+  lines.push('└── bug-<日期>-<主题>/    一个缺陷一个目录：bug.md 现象/根因/方案 / fix-report.md')
   lines.push('```')
-  lines.push('- 文档铁律：frontmatter 五字段（tags/description/status/version/date）；新建设计文档必须登记进 `' + docs + '/design/index.md`；被取代的文档 24h 内标 deprecated')
+  lines.push('- 文档铁律：一个需求/bug 一个目录（需求来源不限：用户提出/会议结论/缺陷转化），新建目录必须登记进 `' + docs + '/README.md`，状态（open/done/blocked）原地更新登记表；frontmatter 五字段（tags/description/status/version/date）')
+  lines.push('- 设计只留当前有效版：修正 = 原地重写主题目录内 `design.md` 并删除被取代旧版（历史在 git，不保留误导源）')
   lines.push(opts.docsRoot
-    ? '- 跨端需求只落一篇（前后端拆解同篇分节）；文档变更在**工作区仓库**单独 commit'
+    ? '- 跨端需求只落一个目录（前后端拆解写在同一目录内分节）；文档变更在**工作区仓库**单独 commit'
     : '- 需求与设计内容归本项目自管，不依赖任何外部平台', '')
 
   lines.push('## 开发流程（设计先行）', '')
-  lines.push('1. 需求先落文档：`' + docs + '/requirements/<日期-主题>.md`（目标/背景/验收条款）')
-  lines.push('2. 方案：涉及结构/接口/数据模型变更的，先写或改 `' + docs + '/design/` 对应文档，**人审通过再动码**')
+  lines.push('1. 需求先落文档：`' + docs + '/<日期-主题>/requirement.md`（目标/背景/验收条款）；缺陷修复落 `' + docs + '/bug-<日期-主题>/bug.md`（现象/根因/方案）')
+  lines.push('2. 方案：涉及结构/接口/数据模型变更的，先写或改主题目录内 `design.md`，**人审通过再动码**')
   lines.push('3. 开发：按 kb 路由复用公共方法与组件，按 `kb/standards.md` 落码')
   lines.push('4. 自测：需求验收条款逐条落测试桩（可执行测试用例，**与代码同一个 commit**），跑测试桩 + 交付门禁全绿并留存输出证据；未自测禁止提交')
   lines.push('5. 回写：更新受影响 kb 条目与设计文档，有决策追加 `decisions.md` → **与代码同一个 commit**（门禁校验）')

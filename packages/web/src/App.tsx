@@ -386,7 +386,7 @@ export default function App() {
                       <FileTextOutlined /> 设计文档（docs）
                     </span>
                   ),
-                  children: fileList(detail.docsFiles, `${detail.root}/docs`, '还没有 docs —— 初始化会种下三件套'),
+                  children: fileList(detail.docsFiles, `${detail.root}/docs`, '还没有 docs —— 初始化会种下主题登记表与决策日志'),
                 },
               ]}
             />

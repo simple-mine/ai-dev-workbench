@@ -62,7 +62,7 @@ describe('工作区路由生成（ensureWorkspaceAgents）', () => {
     const first = await ensureWorkspaceAgents(ws)
     expect(first?.action).toBe('created')
     expect(first?.git).toBe('initialized')
-    expect(first?.docsSeeds.sort()).toEqual(['docs/design/index.md', 'docs/process/decisions.md', 'docs/requirements/README.md'].sort())
+    expect(first?.docsSeeds.sort()).toEqual(['docs/README.md', 'docs/process/decisions.md'].sort())
     const agents = readFileSync(path.join(ws, 'AGENTS.md'), 'utf8')
     expect(agents).toContain('知识分层')
     expect(agents).toContain('工作区仓库')
@@ -93,7 +93,7 @@ describe('工作区路由生成（ensureWorkspaceAgents）', () => {
 
     generateKb(beRoot, 'svc', emptyBundle('svc'), null, {})
     const agents = readFileSync(path.join(beRoot, 'AGENTS.md'), 'utf8')
-    expect(agents).toContain('../docs/requirements/')
+    expect(agents).toContain('../docs/README.md')
     expect(agents).toContain('工作区共享')
     expect(agents).not.toContain('需求与设计内容归本项目自管')
     expect(existsSync(path.join(beRoot, 'docs'))).toBe(false)

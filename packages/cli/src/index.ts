@@ -108,7 +108,7 @@ program
     console.log(`  区域：${probe.areas.join(' + ')}  文件：${probe.fileCount}  git：${probe.git.isRepo ? `${probe.git.branch}@${probe.git.head.slice(0, 8)}` : '非 git 仓库'}`)
     console.log(`  语言：${probe.languages.slice(0, 5).map((l) => `${l.lang}(${l.files})`).join(' · ') || '未识别'}`)
     console.log(`  清单：${probe.manifests.map((m) => `${m.ecosystem}:${m.file}`).join('、') || '无'}`)
-    console.log(`  脚手架：.gitignore ${scaffold.gitignore} · 门禁 ${scaffold.hook}/${scaffold.checkScript} · 文档种子 ${scaffold.docsSeeds.length} 个`)
+    console.log(`  脚手架：.gitignore ${scaffold.gitignore} · 门禁 ${scaffold.hook}/${scaffold.checkScript} · MEMORY.md ${scaffold.memory} · 记忆闸 ${scaffold.guard} · 文档种子 ${scaffold.docsSeeds.length} 个`)
     if (probe.git.isRepo) console.log(`  启用提交门禁（一次性）：cd "${root}" && git config core.hooksPath .githooks`)
     console.log(`  下一步：aidp analyze --path "${root}"`)
   })
@@ -507,7 +507,7 @@ program
     const project = manifest.project || projectNameOf(rootPath)
 
     const scaffold = ensureScaffold(rootPath, { dryRun: opts.dryRun })
-    console.log(`  脚手架：MEMORY.md ${scaffold.memory === 'created' ? '已创建' : '已存在'} · 门禁 ${scaffold.hook}/${scaffold.checkScript}${opts.dryRun ? '（dry-run，未落盘）' : ''}`)
+    console.log(`  脚手架：MEMORY.md ${scaffold.memory === 'created' ? '已创建' : '已存在'} · 门禁 ${scaffold.hook}/${scaffold.checkScript} · 记忆闸 ${scaffold.guard}${opts.dryRun ? '（dry-run，未落盘）' : ''}`)
 
     const report = generateKb(rootPath, project, loadBundle(rootPath, project), probe, {
       dryRun: opts.dryRun,

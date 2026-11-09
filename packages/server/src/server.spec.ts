@@ -47,7 +47,7 @@ describe('管理台服务端 API', () => {
     expect(data.probe?.languages.map((l) => l.lang)).toContain('go')
     expect(data.probe?.git.isRepo).toBe(true)
     expect(data.check.status).toBe('no-kb')
-    expect(data.docsFiles.map((f) => f.path)).toContain('design/index.md')
+    expect(data.docsFiles.map((f) => f.path)).toContain('README.md')
   })
 
   it('生成 kb → GET /api/fleet + /api/file', async () => {

@@ -143,11 +143,11 @@ export function renderWorkspaceAgents(ws: WorkspaceInfo): string {
     '## 知识分层（根级统管：docs 共享 + kb 按区域分桶）', '',
     '| 资产 | 位置 | 随哪个 git 走 | 维护方式 |',
     '|---|---|---|---|',
-    '| 业务需求 / 系统设计 / 决策日志 | `docs/`（工作区仓库根） | **工作区仓库** | 跨端需求一份文档，前后端共用；设计含契约（业务语义层） |',
+    '| 业务需求 / 系统设计 / 决策日志 | `docs/`（工作区仓库根，一需求/bug 一目录） | **工作区仓库** | 跨端需求一个主题目录（requirement/design 同处），前后端共用；设计含契约（业务语义层） |',
     '| 代码知识（域/流程/接线/规范/组件） | `kb/`（工作区根，**本地模式不入库**） | 不入库 | 基线见 `kb/.manifest.json` 的 `repos`（逐子仓库）；`aidp writeback` 回写、`aidp check` 自检 |',
     '| agent 项目记忆（术语/风格/调用/踩坑/偏好） | 根 `MEMORY.md` | **工作区仓库** | 会话随手追加一行；提交由人审 |',
     '',
-    '回写分层：改代码 → `aidp writeback --path <工作区根>` 回写根级 kb 并推进基线；业务需求、系统设计、契约语义变化 → 更新 `docs/`（在**工作区仓库**单独 commit）。',
+    '回写分层：改代码 → `aidp writeback --path <工作区根>` 回写根级 kb 并推进基线；业务需求、系统设计、契约语义变化 → 更新 `docs/` 对应主题目录（在**工作区仓库**单独 commit）。',
     '',
     '## 开发纪律（在本工作区干活的 AI 会话必读）',
     '',
@@ -163,29 +163,24 @@ export function renderWorkspaceAgents(ws: WorkspaceInfo): string {
   return lines.join('\n')
 }
 
-/** 工作区共享 docs 三件套种子（业务口径：跨端共用一份；只建缺失，永不覆盖人工内容） */
+/** 工作区共享 docs 种子（业务口径：跨端共用一份；只建缺失，永不覆盖人工内容） */
 const WORKSPACE_DOCS_SEEDS: { file: string; content: string }[] = [
   {
-    file: 'docs/requirements/README.md',
-    content: `# 需求文档（工作区共享）
+    file: 'docs/README.md',
+    content: `# docs · 主题登记（工作区共享，一个需求/bug 一个目录）
 
-本目录是**整个业务系统**的需求文档库，前后端共用一份，不按仓库拆分：
+本目录是**整个业务系统**的业务文档库，前后端共用，不按仓库拆分：
 
-- 命名：kebab-case，如 \`2026-10-30-notify-recall.md\`（日期-主题）
-- 内容：任务书全文（目标/背景/验收条款，验收以可执行命令表述）+ 状态（open/done/blocked）
-- 跨端需求只落**一篇**，前后端的实现拆解写在同一篇内分节
-- 需求归本工作区仓库自管，随工作区 git 提交
-`,
-  },
-  {
-    file: 'docs/design/index.md',
-    content: `# 系统设计登记（index）
+| 目录 | 类型 | 主题 | 状态 | 日期 |
+|---|---|---|---|---|
+| （示例）2026-10-30-notify-recall/ | req | 通知撤回（前端交互 + 后端接口） | open | 2026-10-30 |
+| （示例）bug-2026-11-01-login-500/ | bug | 登录接口 500 | done | 2026-11-01 |
 
-| 文档 | 业务域/特性 | 状态 | 日期 |
-|---|---|---|---|
-| （示例）notify-recall.md | 通知撤回（前端交互 + 后端接口） | draft | 2026-10-30 |
-
-铁律：每业务域/大特性一篇设计文档（含前后端契约的业务语义：接口用途、字段含义、边界），新建必须在此登记；被取代的文档 24h 内标 deprecated。
+- 目录命名：需求 \`<日期>-<主题>/\`（kebab-case），缺陷 \`bug-<日期>-<主题>/\`
+- 目录内固定件：\`requirement.md\`（需求任务书）或 \`bug.md\`（缺陷单）+ \`design.md\`（当前设计，含前后端契约的业务语义）+ \`test-report.md\` + \`assets/\`，均按需落
+- 铁律：新主题目录必须在此登记一行；状态（open/done/blocked）变化原地更新本表与文档头；跨端需求只落**一个目录**（前后端实现拆解写在同一目录内分节）
+- 设计只留当前有效版：修正 = 原地重写 \`design.md\` 并删除被取代旧版（历史在 git，不保留误导源）
+- 业务文档归本工作区仓库自管，随工作区 git 提交
 `,
   },
   {
@@ -213,7 +208,7 @@ export interface WorkspaceAgentsReport {
 /**
  * 生成/更新工作区路由 AGENTS.md（幂等），并把工作区根整备为「文档仓库」：
  * - git init（默认；共享 docs 必须有版本控制，代码子仓库被 .gitignore 排除）
- * - 种 docs/ 三件套（只建缺失）
+ * - 种 docs/ 登记与决策种子（只建缺失）
  * - AGENTS.md 写保护：含生成标记 → 托管更新；人工文件 → 默认保护（force 可覆盖）
  * 不是工作区 → 返回 null。
  */

@@ -8,6 +8,8 @@ export interface ScaffoldReport {
   hook: 'written' | 'unchanged'
   checkScript: 'written' | 'unchanged'
   memory: 'created' | 'present'
+  /** 记忆落点闸：written 装好/同步 · present 已在 · skipped 人工配置不可解析或显式禁用 */
+  guard: 'written' | 'present' | 'skipped'
   docsSeeds: string[]
 }
 
@@ -50,27 +52,20 @@ function writeIfMissing(file: string, content: string): boolean {
 
 const DOCS_SEEDS: { file: string; content: string }[] = [
   {
-    file: 'docs/requirements/README.md',
-    content: `# 需求文档（项目自管）
+    file: 'docs/README.md',
+    content: `# docs · 主题登记（一个需求/bug 一个目录）
 
-每个需求（用户提出/缺陷转化/会议结论，来源不限）先落成本目录下的一篇文档再开发：
+| 目录 | 类型 | 主题 | 状态 | 日期 |
+|---|---|---|---|---|
+| （示例）2026-10-28-notify-recall/ | req | 通知撤回 | open | 2026-10-28 |
+| （示例）bug-2026-10-30-login-500/ | bug | 登录接口 500 | done | 2026-10-30 |
 
-- 命名：kebab-case，如 \`2026-10-28-notify-recall.md\`（日期-主题）
-- 内容：任务书全文（目标/背景/验收条款）+ 状态（open/done/blocked）
-- 铁律：验收条款以可执行命令表述；单子状态变化原地更新本文
+- 目录命名：需求 \`<日期>-<主题>/\`（kebab-case），缺陷 \`bug-<日期>-<主题>/\`
+- 目录内固定件：\`requirement.md\`（需求任务书）或 \`bug.md\`（缺陷单）+ \`design.md\`（当前设计）+ \`test-report.md\`（自测报告）+ \`assets/\`（附件），均按需落
+- 铁律：新主题目录必须在此登记一行；状态（open/done/blocked）变化原地更新本表与文档头；验收条款以可执行命令表述
+- 设计只留当前有效版：修正 = 原地重写 \`design.md\` 并删除被取代旧版（历史在 git，不保留误导源）
 
-需求内容归本项目自管，不依赖任何外部平台。
-`,
-  },
-  {
-    file: 'docs/design/index.md',
-    content: `# 设计文档登记（index）
-
-| 文档 | 业务域/特性 | 状态 | 日期 |
-|---|---|---|---|
-| （示例）notify-recall.md | 通知撤回 | draft | 2026-10-28 |
-
-铁律：每业务域/大特性一篇设计文档，新建必须在此登记；被取代的文档 24h 内标 deprecated。
+需求与缺陷内容归本项目自管，不依赖任何外部平台。
 `,
   },
   {
@@ -114,12 +109,102 @@ export function seedProjectMemory(projectRoot: string): 'created' | 'present' {
 }
 
 /**
+ * 记忆落点闸脚本（aidp 托管，内容变更随脚手架同步）：挂 ZCode 工作区 PreToolUse，
+ * 拦截对宿主私有记忆目录的 Write/Edit/ApplyPatch——AGENTS.md 纪律是约定，这是技术强制。
+ * 只拦文件工具，留 Bash 逃生口给合法的本机环境/纯个人偏好记忆。
+ */
+const GUARD_MEMORY_SCRIPT = `// 记忆落点闸（aidp 托管 · PreToolUse · Write|Edit|ApplyPatch）
+// 项目纪律「AGENTS.md 记忆落点」的技术强制：宿主私有记忆目录禁写项目知识。
+// 策略：目标路径落在 ZCode 宿主记忆目录 → exit 2 拒绝并指路；其余一律放行（exit 0）。
+// 合法逃生口：本机环境/纯个人偏好类记忆可用 Bash 直写（本闸只拦文件工具）。
+import { readFileSync } from 'node:fs'
+
+let raw = ''
+try {
+  raw = readFileSync(0, 'utf8')
+} catch {
+  process.exit(0) // 无 stdin 不拦，绝不因闸自身故障卡会话
+}
+let input
+try {
+  input = JSON.parse(raw)
+} catch {
+  process.exit(0)
+}
+const ti = input?.tool_input ?? input?.toolInput ?? {}
+const target = String(ti.file_path ?? ti.path ?? ti.notebook_path ?? '')
+const norm = target.replace(/\\\\/g, '/').toLowerCase()
+if (norm.includes('/.zcode/cli/memories/')) {
+  console.error(
+    '[记忆落点闸] 宿主私有记忆禁写项目知识（纪律见工作区根 AGENTS.md「记忆落点」节）：' +
+      '术语/风格/调用方式/踩坑/协作偏好 → 写工作区根 MEMORY.md 对应小节（一行一条，超三行毕业 kb/ 或 docs/ 留指针）；' +
+      '确属本机环境/纯个人偏好的记忆可用 Bash 直写记忆目录。',
+  )
+  process.exit(2)
+}
+process.exit(0)
+`
+
+/**
+ * 装记忆落点闸：托管同步闸脚本 + 幂等合并进工作区 .zcode/config.json（PreToolUse 追加 matcher 组）。
+ * 保护规则：人工 config 不可解析 → 跳过不碰；hooks.enabled 显式 false → 尊重跳过；
+ * 已有 guard-memory 注册 → 只同步脚本不动配置（用户可能自定义过）；其余情况追加组并确保 enabled。
+ */
+export function ensureMemoryGuard(projectRoot: string): 'written' | 'present' | 'skipped' {
+  const scriptRel = path.join('.zcode', 'hooks', 'guard-memory.mjs')
+  const scriptAction = writeIfChanged(path.join(projectRoot, scriptRel), GUARD_MEMORY_SCRIPT)
+
+  const configFile = path.join(projectRoot, '.zcode', 'config.json')
+  let config: Record<string, unknown>
+  let existed = false
+  if (existsSync(configFile)) {
+    existed = true
+    try {
+      const parsed = JSON.parse(readFileSync(configFile, 'utf8')) as unknown
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return 'skipped'
+      config = parsed as Record<string, unknown>
+    } catch {
+      return 'skipped' // 人工配置不可解析，不碰
+    }
+  } else {
+    config = {}
+  }
+
+  const hooks = (config.hooks ??= {}) as Record<string, unknown>
+  if (existed && hooks.enabled === false) return 'skipped' // 用户显式关了钩子，尊重
+  const events = (hooks.events ??= {}) as Record<string, unknown>
+  const pre = Array.isArray(events.PreToolUse)
+    ? (events.PreToolUse as unknown[])
+    : (events.PreToolUse = [])
+  const registered = pre.some((g) => JSON.stringify(g ?? {}).includes('guard-memory.mjs'))
+  if (registered) return scriptAction === 'written' ? 'written' : 'present'
+
+  pre.push({
+    matcher: 'Write|Edit|ApplyPatch',
+    hooks: [
+      {
+        type: 'process',
+        command: process.execPath,
+        args: [path.join(projectRoot, scriptRel)],
+        timeoutMs: 5000,
+        statusMessage: '记忆落点闸',
+      },
+    ],
+  })
+  hooks.enabled = true
+  mkdirSync(path.dirname(configFile), { recursive: true })
+  writeFileSync(configFile, JSON.stringify(config, null, 2) + '\n', 'utf8')
+  return 'written'
+}
+
+/**
  * 项目脚手架：把「保鲜门禁 + 文档体系 + 项目记忆」写进项目本身（随 git 走，零外部依赖）。
  * - .gitignore 追加 .aidp/（缓存目录不入库）
  * - .githooks/pre-commit + check.mjs：保鲜门禁（双模式：kb 入库走 git 历史，不入库走 manifest.head）
  * - .github/workflows/kb-freshness.yml：CI 兜底
  * - MEMORY.md：项目记忆骨架（agent 经验入库，含工作区子仓库——经验随代码仓库走，不共享）
- * - docs/ 体系种子：requirements/design(+index)/process(decisions)，只建不覆盖
+ * - .zcode 记忆落点闸：技术强制项目知识不落宿主私有记忆（AGENTS.md 纪律的执行器）
+ * - docs/ 体系种子：README（主题登记表）+ process/decisions，只建不覆盖
  */
 export function ensureScaffold(projectRoot: string, opts: { dryRun?: boolean } = {}): ScaffoldReport {
   const gitignoreFile = path.join(projectRoot, '.gitignore')
@@ -135,7 +220,7 @@ export function ensureScaffold(projectRoot: string, opts: { dryRun?: boolean } =
     gitignore = 'added'
   }
   if (opts.dryRun) {
-    return { gitignore, hook: 'unchanged', checkScript: 'unchanged', memory: 'present', docsSeeds: [] }
+    return { gitignore, hook: 'unchanged', checkScript: 'unchanged', memory: 'present', guard: 'present', docsSeeds: [] }
   }
 
   const hook = writeIfChanged(path.join(projectRoot, '.githooks', 'pre-commit'), PRE_COMMIT)
@@ -143,6 +228,8 @@ export function ensureScaffold(projectRoot: string, opts: { dryRun?: boolean } =
   writeIfChanged(path.join(projectRoot, '.github', 'workflows', 'kb-freshness.yml'), CI_WORKFLOW)
   // 项目记忆随代码仓库走：工作区子仓库也种（docs 才走工作区共享）
   const memory = seedProjectMemory(projectRoot)
+  // 记忆落点闸：技术强制层，接入即得（含工作区子仓库——会话从工作区根打开时生效）
+  const guard = ensureMemoryGuard(projectRoot)
 
   // 父目录是 aidp 多仓库工作区 → docs 归工作区仓库共享，子仓库不种（避免业务文档分裂）
   const parentAgents = path.join(projectRoot, '..', 'AGENTS.md')
@@ -155,5 +242,5 @@ export function ensureScaffold(projectRoot: string, opts: { dryRun?: boolean } =
       if (writeIfMissing(path.join(projectRoot, seed.file), seed.content)) docsSeeds.push(seed.file)
     }
   }
-  return { gitignore, hook, checkScript, memory, docsSeeds }
+  return { gitignore, hook, checkScript, memory, guard, docsSeeds }
 }
