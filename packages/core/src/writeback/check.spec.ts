@@ -85,7 +85,7 @@ describe('kb 保鲜门禁（无状态：kb 文档本体 + git 历史推导）', 
     expect(r.status).toBe('stale')
     expect(r.relevant.map((c) => c.path)).toContain('internal/client/sms.go')
 
-    appendFileSync(path.join(tmpRoot, 'kb/be/apis/sms/README.md'), '\n<!-- 同步变更 -->\n')
+    appendFileSync(path.join(tmpRoot, 'kb/be/tech/apis/sms/README.md'), '\n<!-- 同步变更 -->\n')
     await git(tmpRoot, 'add', '-A')
     await git(tmpRoot, 'commit', '-m', 'code + kb')
     r = await checkKbFreshness(tmpRoot)
@@ -116,7 +116,7 @@ describe('kb 保鲜门禁（无状态：kb 文档本体 + git 历史推导）', 
     let r = await checkKbFreshness(tmpRoot)
     expect(r.status).toBe('stale')
 
-    appendFileSync(path.join(tmpRoot, 'kb/be/common.md'), '\n<!-- 手工同步 -->\n')
+    appendFileSync(path.join(tmpRoot, 'kb/be/tech/common.md'), '\n<!-- 手工同步 -->\n')
     r = await checkKbFreshness(tmpRoot)
     expect(r.status).toBe('fresh')
     // 清场：把工作区的代码+kb 一起入库，后续用例从干净状态开始

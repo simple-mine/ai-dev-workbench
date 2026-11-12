@@ -119,7 +119,7 @@ describe('多仓库工作区（根级 kb 统管）保鲜门禁 + 回写规划', 
     expect(plan.changed.map((c) => c.path)).toContain('web/NOTES.md')
     expect(plan.changed.map((c) => c.path)).toContain('server/src/client/SmsClient.java')
     expect(plan.affectedEntryIds).toContain('wiring-wiring-sms')
-    expect(plan.affectedPaths).toContain('kb/be/apis/sms/README.md')
+    expect(plan.affectedPaths).toContain('kb/be/tech/apis/sms/README.md')
 
     // 回写重盖基线 → fresh
     generateKb(ws, 'dtjk', bundle(), null, { repoHeads: await collectRepoHeads(ws) })
