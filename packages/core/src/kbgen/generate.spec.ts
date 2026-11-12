@@ -116,12 +116,12 @@ describe('kb 生成器', () => {
       'kb/README.md',
       'kb/standards.md',
       'kb/fe/README.md',
-      'kb/fe/common.md',
-      'kb/fe/components/UserTable.md',
-      'kb/fe/components/SearchBar.md',
+      'kb/fe/tech/common.md',
+      'kb/fe/tech/components/UserTable.md',
+      'kb/fe/tech/components/SearchBar.md',
       'kb/be/README.md',
-      'kb/be/common.md',
-      'kb/be/apis/notify/README.md',
+      'kb/be/tech/common.md',
+      'kb/be/tech/apis/notify/README.md',
       'kb/.manifest.json',
       'AGENTS.md',
     ]) {
@@ -130,7 +130,7 @@ describe('kb 生成器', () => {
     expect(report.protected).toEqual([])
     expect(report.agents).toBe('created')
 
-    const wiringDoc = readFileSync(path.join(tmpRoot, 'kb/be/apis/notify/README.md'), 'utf8')
+    const wiringDoc = readFileSync(path.join(tmpRoot, 'kb/be/tech/apis/notify/README.md'), 'utf8')
     expect(wiringDoc).toContain('/openapi/v3/message/send')
     expect(wiringDoc).toContain('NOTIFY_APP_SECRET')
 
@@ -169,13 +169,13 @@ describe('kb 生成器', () => {
   })
 
   it('写保护：curated 条目连 --force 也不覆盖，且被登记为人工维护', () => {
-    const target = path.join(tmpRoot, 'kb/fe/components/UserTable.md')
+    const target = path.join(tmpRoot, 'kb/fe/tech/components/UserTable.md')
     const content = readFileSync(target, 'utf8')
     const curated = content.replace('curated: false', 'curated: true')
     writeFileSync(target, curated, 'utf8')
 
     const r = generateKb(tmpRoot, 'asset-web', fixtureBundle(), null, { force: true })
-    expect(r.protected.find((p) => p.path === 'kb/fe/components/UserTable.md')?.reason).toBe('curated')
+    expect(r.protected.find((p) => p.path === 'kb/fe/tech/components/UserTable.md')?.reason).toBe('curated')
     expect(readFileSync(target, 'utf8')).toContain('curated: true')
 
     const manifest = loadManifest(tmpRoot)
@@ -201,7 +201,7 @@ describe('kb 生成器', () => {
       onlyEntryIds: new Set(['component-comp-search-bar']),
       includeAgents: false,
     })
-    expect(r.written).not.toContain('kb/fe/components/MoneyInput.md')
+    expect(r.written).not.toContain('kb/fe/tech/components/MoneyInput.md')
     expect(r.written.length).toBeLessThanOrEqual(3) // kb-root + area-readme + search-bar
   })
 
@@ -264,7 +264,7 @@ describe('kb 生成器', () => {
     const gen2 = readFileSync(agentsFile, 'utf8')
     expect(gen2).toContain('scripts/verify.sh')
     expect(gen2).toContain('vant 升级需同步 lockfile')
-    expect(gen2).toContain('sms → kb/be/apis/sms/README.md')
+    expect(gen2).toContain('sms → kb/be/tech/apis/sms/README.md')
     // 幂等：原样再生成 → unchanged
     const r2 = generateKb(root3, 'asset-web', b2, null)
     expect(r2.agents).toBe('unchanged')
@@ -278,15 +278,15 @@ describe('kb 生成器', () => {
       return b
     }
     generateKb(root4, 'asset-web', withDomain('dom-oa'), null)
-    expect(existsSync(path.join(root4, 'kb/be/domains/dom-oa.md'))).toBe(true)
+    expect(existsSync(path.join(root4, 'kb/be/biz/domains/dom-oa.md'))).toBe(true)
 
     const r = generateKb(root4, 'asset-web', withDomain('dom-oa-system'), null)
-    expect(r.removed).toContain('kb/be/domains/dom-oa.md')
-    expect(existsSync(path.join(root4, 'kb/be/domains/dom-oa.md'))).toBe(false)
-    expect(existsSync(path.join(root4, 'kb/be/domains/dom-oa-system.md'))).toBe(true)
+    expect(r.removed).toContain('kb/be/biz/domains/dom-oa.md')
+    expect(existsSync(path.join(root4, 'kb/be/biz/domains/dom-oa.md'))).toBe(false)
+    expect(existsSync(path.join(root4, 'kb/be/biz/domains/dom-oa-system.md'))).toBe(true)
     const manifest = loadManifest(root4)
     expect(manifest.entries.find((e) => e.id === 'domain-dom-oa')).toBeUndefined()
-    expect(manifest.entries.find((e) => e.id === 'domain-dom-oa-system')?.path).toBe('kb/be/domains/dom-oa-system.md')
+    expect(manifest.entries.find((e) => e.id === 'domain-dom-oa-system')?.path).toBe('kb/be/biz/domains/dom-oa-system.md')
   })
 
   it('curated 域文档退场时只保留登记，不删文件', () => {
@@ -297,30 +297,30 @@ describe('kb 生成器', () => {
       return b
     }
     generateKb(root5, 'asset-web', withDomain('dom-cert'), null)
-    const p = path.join(root5, 'kb/be/domains/dom-cert.md')
+    const p = path.join(root5, 'kb/be/biz/domains/dom-cert.md')
     writeFileSync(p, readFileSync(p, 'utf8').replace('curated: false', 'curated: true'), 'utf8')
 
     const r = generateKb(root5, 'asset-web', withDomain('dom-cert-voucher'), null)
     expect(existsSync(p)).toBe(true)
-    expect(r.removed).not.toContain('kb/be/domains/dom-cert.md')
+    expect(r.removed).not.toContain('kb/be/biz/domains/dom-cert.md')
     expect(loadManifest(root5).entries.find((e) => e.id === 'domain-dom-cert')?.curated).toBe(true)
   })
 
   it('磁盘清扫：无登记的 aidp 生成残留被回收，人工文件与 curated 不动', () => {
     const root6 = copyFixtureToTmp('webapp-vue-python')
     generateKb(root6, 'asset-web', fixtureBundle(), null)
-    mkdirSync(path.join(root6, 'kb/be/domains'), { recursive: true })
+    mkdirSync(path.join(root6, 'kb/be/biz/domains'), { recursive: true })
     writeFileSync(
-      path.join(root6, 'kb/be/domains/Api.md'),
+      path.join(root6, 'kb/be/biz/domains/Legacy.md'),
       '---\ntags: [kb, domain]\ndescription: 历史命名残留\ngenerator: aidp@0.1.0\nstatus: generated\ncurated: false\n---\n\n# 旧域\n',
       'utf8',
     )
-    writeFileSync(path.join(root6, 'kb/be/domains/手工笔记.md'), '# 人工笔记（无生成标记）\n', 'utf8')
+    writeFileSync(path.join(root6, 'kb/be/biz/domains/手工笔记.md'), '# 人工笔记（无生成标记）\n', 'utf8')
 
     const r = generateKb(root6, 'asset-web', fixtureBundle(), null)
-    expect(r.removed).toContain('kb/be/domains/Api.md')
-    expect(existsSync(path.join(root6, 'kb/be/domains/Api.md'))).toBe(false)
-    expect(existsSync(path.join(root6, 'kb/be/domains/手工笔记.md'))).toBe(true)
+    expect(r.removed).toContain('kb/be/biz/domains/Legacy.md')
+    expect(existsSync(path.join(root6, 'kb/be/biz/domains/Legacy.md'))).toBe(false)
+    expect(existsSync(path.join(root6, 'kb/be/biz/domains/手工笔记.md'))).toBe(true)
   })
 
   it('uniquePath 碰撞回退：-N 落在扩展名前（SearchBar.md → SearchBar-2.md）', () => {
@@ -338,8 +338,8 @@ describe('kb 生成器', () => {
       evidence: [],
     })
     generateKb(root7, 'asset-web', b, null)
-    expect(existsSync(path.join(root7, 'kb/fe/components/SearchBar-2.md'))).toBe(true)
-    expect(existsSync(path.join(root7, 'kb/fe/components/SearchBar.md-2'))).toBe(false)
+    expect(existsSync(path.join(root7, 'kb/fe/tech/components/SearchBar-2.md'))).toBe(true)
+    expect(existsSync(path.join(root7, 'kb/fe/tech/components/SearchBar.md-2'))).toBe(false)
   })
 
   it('孤儿旧路径被新条目接管时只淘汰登记，不误删新文件', () => {
@@ -362,14 +362,14 @@ describe('kb 生成器', () => {
       return b
     }
     generateKb(root8, 'asset-web', withWiring('wiring-old-id'), null)
-    const doc = path.join(root8, 'kb/be/apis/notify/README.md')
+    const doc = path.join(root8, 'kb/be/tech/apis/notify/README.md')
     expect(existsSync(doc)).toBe(true)
 
     const r = generateKb(root8, 'asset-web', withWiring('wiring-new-id'), null)
     expect(existsSync(doc)).toBe(true)
     expect(readFileSync(doc, 'utf8')).toContain('wiring-new-id')
     expect(loadManifest(root8).entries.find((e) => e.id === 'wiring-wiring-old-id')).toBeUndefined()
-    expect(loadManifest(root8).entries.find((e) => e.id === 'wiring-wiring-new-id')?.path).toBe('kb/be/apis/notify/README.md')
+    expect(loadManifest(root8).entries.find((e) => e.id === 'wiring-wiring-new-id')?.path).toBe('kb/be/tech/apis/notify/README.md')
     void r
   })
 
@@ -397,8 +397,8 @@ describe('kb 生成器', () => {
       },
     ]
     generateKb(root9, 'asset-web', b, null)
-    expect(existsSync(path.join(root9, 'kb/be/flows/flow-order-audit.md'))).toBe(true)
-    const doc = readFileSync(path.join(root9, 'kb/be/flows/flow-order-audit.md'), 'utf8')
+    expect(existsSync(path.join(root9, 'kb/be/biz/flows/flow-order-audit.md'))).toBe(true)
+    const doc = readFileSync(path.join(root9, 'kb/be/biz/flows/flow-order-audit.md'), 'utf8')
     expect(doc).toContain('flow-order-audit')
     expect(doc).toContain('`submit_audit` @ be/app/audit.py:1-2')
     expect(readFileSync(path.join(root9, 'kb/be/README.md'), 'utf8')).toContain('flows/flow-order-audit.md')

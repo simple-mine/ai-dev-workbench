@@ -489,6 +489,8 @@ program
 interface RefreshOpts {
   path?: string
   dryRun?: boolean
+  /** 全量重渲染所有条目（默认只刷索引页/AGENTS）——模板升级引起条目路径变化时用（如 biz/tech 分区迁移） */
+  full?: boolean
 }
 
 program
@@ -496,6 +498,7 @@ program
   .description('治理文件同步（零 AI 成本）：用缓存事实重渲染 AGENTS.md 与索引页 + 种子 MEMORY.md + 托管脚手架——模板升级/新能力上线时，已初始化项目跑这个，不重跑 analyze')
   .option('--path <dir>', '项目根（默认 cwd 向上找 .aidp/kb 标记）')
   .option('--dry-run', '只打印将变化的文件，不写盘')
+  .option('--full', '全量重渲染所有条目（默认只刷索引页/AGENTS）——模板升级引起条目路径变化时用（如 biz/tech 分区迁移）')
   .action(async (opts: RefreshOpts) => {
     const rootPath = resolveProjectRoot(opts.path)
     const manifest = loadManifest(rootPath)
@@ -512,7 +515,8 @@ program
     const report = generateKb(rootPath, project, loadBundle(rootPath, project), probe, {
       dryRun: opts.dryRun,
       includeAgents: true,
-      onlyEntryIds: new Set(),
+      // 默认只刷索引页（零成本同步文案）；--full 全量重排（路径迁移时新路径写盘 + 旧路径回收）
+      onlyEntryIds: opts.full ? undefined : new Set(),
       // 多仓库工作区：顺手重盖各子仓库基线（存量项目无 repos → 本次补上即进入多仓库门禁模式）
       repoHeads: await collectRepoHeads(rootPath),
     })

@@ -51,11 +51,11 @@ function bundle(): FactsBundle {
 }
 
 describe('domains → kb 规划与渲染', () => {
-  it('planKbEntries 规划 kb/be/domains/<id>.md，kind=domain，sources 含 item 证据文件', () => {
+  it('planKbEntries 规划 kb/be/biz/domains/<id>.md，kind=domain，sources 含 item 证据文件', () => {
     const entries = planKbEntries('order-svc', bundle(), probe)
     const d = entries.find((e) => e.kind === 'domain')
     expect(d).toBeTruthy()
-    expect(d?.relPath).toBe('kb/be/domains/dom-quota-adjust.md')
+    expect(d?.relPath).toBe('kb/be/biz/domains/dom-quota-adjust.md')
     expect(d?.entryId).toBe('domain-dom-quota-adjust')
     expect(d?.sources).toContain('flow/FlowTypeEnum.java')
     const areaReadme = entries.find((e) => e.entryId === 'area-be')
@@ -64,7 +64,7 @@ describe('domains → kb 规划与渲染', () => {
 
   it('generateKb 写出业务域文档（含事实表与证据）并登记 manifest', () => {
     const report = generateKb(tmpRoot, 'order-svc', bundle(), probe, {})
-    const rel = 'kb/be/domains/dom-quota-adjust.md'
+    const rel = 'kb/be/biz/domains/dom-quota-adjust.md'
     expect(report.written).toContain(rel)
     const md = readFileSync(path.join(tmpRoot, rel), 'utf8')
     expect(md).toContain('# 业务域：指标调整')
@@ -118,15 +118,15 @@ describe('中文域名含下划线时：文件名回退 domain-id，README 链�
     const entries = planKbEntries('quota-svc', collideBundle(), probe)
     const rels = entries.filter((e) => e.kind === 'domain').map((e) => e.relPath)
     expect(rels).toEqual([
-      'kb/be/domains/dom-quota-common.md',
-      'kb/be/domains/dom-bgt-info.md',
-      'kb/be/domains/dom-quota-payment.md',
+      'kb/be/biz/domains/dom-quota-common.md',
+      'kb/be/biz/domains/dom-bgt-info.md',
+      'kb/be/biz/domains/dom-quota-payment.md',
     ])
   })
 
   it('generateKb：三份域文档分别落盘，区域/根 README 链接逐条指向真实文件', () => {
     const report = generateKb(root2, 'quota-svc', collideBundle(), probe, {})
-    for (const rel of ['kb/be/domains/dom-quota-common.md', 'kb/be/domains/dom-bgt-info.md', 'kb/be/domains/dom-quota-payment.md']) {
+    for (const rel of ['kb/be/biz/domains/dom-quota-common.md', 'kb/be/biz/domains/dom-bgt-info.md', 'kb/be/biz/domains/dom-quota-payment.md']) {
       expect(report.written).toContain(rel)
       expect(existsSync(path.join(root2, rel)), rel).toBe(true)
     }
@@ -136,7 +136,7 @@ describe('中文域名含下划线时：文件名回退 domain-id，README 链�
     expect(areaReadme).toContain('domains/dom-quota-common.md')
     expect(areaReadme).not.toContain('_.md')
     const rootReadme = readFileSync(path.join(root2, 'kb/README.md'), 'utf8')
-    expect(rootReadme).toContain('kb/be/domains/dom-bgt-info.md')
+    expect(rootReadme).toContain('kb/be/biz/domains/dom-bgt-info.md')
     expect(rootReadme).not.toContain('_.md')
   })
 })

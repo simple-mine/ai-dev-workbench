@@ -78,9 +78,10 @@ export function renderKbRoot(project: string, bundle: FactsBundle, probe: ProbeR
   lines.push('')
   lines.push('## 使用规则（AI 开发必读）', '')
   lines.push('1. 动手前先按下方导航定位知识入口，禁止跳过 kb 按通用风格写码')
-  lines.push('2. 公共方法先查 `kb/<区域>/common.md`，能复用绝不新造')
-  lines.push('3. 涉及外部服务的修改，先读对应 `kb/<区域>/apis/<服务>/README.md`，不要翻外部平台源码')
-  lines.push('4. 新增组件/公共方法/接线 → 对应 kb 条目登记 + 追加 kb/.changelog.md（或运行 aidp writeback）', '')
+  lines.push('2. 公共方法先查 `kb/<区域>/tech/common.md`，能复用绝不新造')
+  lines.push('3. 涉及外部服务的修改，先读对应 `kb/<区域>/tech/apis/<服务>/README.md`，不要翻外部平台源码')
+  lines.push('4. 经验教训（避坑规则）查 `kb/<区域>/tech/lessons.md`（人工/回写维护）')
+  lines.push('5. 新增组件/公共方法/接线 → 对应 kb 条目登记 + 追加 kb/.changelog.md（或运行 aidp writeback）', '')
   lines.push('## 目录导航', '')
   lines.push('| 区域 | 知识 | 入口 |')
   lines.push('|---|---|---|')
@@ -91,31 +92,34 @@ export function renderKbRoot(project: string, bundle: FactsBundle, probe: ProbeR
     const pages = bundle.pages.filter((p) => p.area === area)
     const domains = bundle.domains.filter((d) => d.area === area)
     const flows = bundle.flows.filter((f) => f.area === area)
-    const cells: string[] = []
-    if (domains.length > 0) cells.push(`业务域 ${domains.length} 个`)
-    if (flows.length > 0) cells.push(`流程 ${flows.length} 条`)
-    if (comps.length > 0) cells.push(`组件 ${comps.length} 件`)
-    if (pages.length > 0) cells.push(`页面 ${pages.length} 个`)
-    if (commons.length > 0) cells.push(`公共方法 ${commons.length} 个`)
-    if (wirings.length > 0) cells.push(`接线 ${wirings.length} 项`)
-    const entries: string[] = []
-    if (comps.length + pages.length + domains.length + flows.length > 0) entries.push(`kb/${area}/README.md`)
-    if (commons.length > 0) entries.push(`kb/${area}/common.md`)
+    const bizCells: string[] = []
+    if (domains.length > 0) bizCells.push(`业务域 ${domains.length} 个`)
+    if (flows.length > 0) bizCells.push(`流程 ${flows.length} 条`)
+    const techCells: string[] = []
+    if (comps.length > 0) techCells.push(`组件 ${comps.length} 件`)
+    if (pages.length > 0) techCells.push(`页面 ${pages.length} 个`)
+    if (commons.length > 0) techCells.push(`公共方法 ${commons.length} 个`)
+    if (wirings.length > 0) techCells.push(`接线 ${wirings.length} 项`)
+    const bizEntries: string[] = []
     if (domains.length > 0)
-      entries.push(
-        domains.map((d) => paths?.get(`domain-${d.id}`) ?? `kb/${area}/domains/${sanitizeFileName(d.id, 'dom')}.md`).join(' · '),
+      bizEntries.push(
+        domains.map((d) => paths?.get(`domain-${d.id}`) ?? `kb/${area}/biz/domains/${sanitizeFileName(d.id, 'dom')}.md`).join(' · '),
       )
     if (flows.length > 0)
-      entries.push(
-        flows.map((f) => paths?.get(`flow-${f.id}`) ?? `kb/${area}/flows/${sanitizeFileName(f.id, 'flow')}.md`).join(' · '),
+      bizEntries.push(
+        flows.map((f) => paths?.get(`flow-${f.id}`) ?? `kb/${area}/biz/flows/${sanitizeFileName(f.id, 'flow')}.md`).join(' · '),
       )
+    const techEntries: string[] = []
+    if (commons.length > 0) techEntries.push(`kb/${area}/tech/common.md`)
     if (wirings.length > 0)
-      entries.push(
+      techEntries.push(
         wirings
-          .map((w) => (paths?.get(`wiring-${w.id}`) ?? `kb/${area}/apis/${kebab(w.service) || w.id}/README.md`).replace(/\/README\.md$/, '/'))
+          .map((w) => (paths?.get(`wiring-${w.id}`) ?? `kb/${area}/tech/apis/${kebab(w.service) || w.id}/README.md`).replace(/\/README\.md$/, '/'))
           .join(' · '),
       )
-    lines.push(`| ${area}（${AREA_LABEL[area]}） | ${cells.join('·') || '—'} | ${entries.join(' · ') || '—'} |`)
+    const label = `${area}（${AREA_LABEL[area]}）`
+    if (bizCells.length > 0) lines.push(`| ${label} · 业务 | ${bizCells.join('·')} | ${bizEntries.join(' · ') || '—'} |`)
+    if (techCells.length > 0) lines.push(`| ${label} · 技术 | ${techCells.join('·')} | ${techEntries.join(' · ') || '—'} |`)
   }
   if (bundle.standards.length > 0) lines.push(`| 全局 | 编码规范 ${bundle.standards.length} 条 | kb/standards.md |`)
   lines.push('')
@@ -175,32 +179,35 @@ export function renderAreaReadme(area: Area, bundle: FactsBundle, paths?: KbPath
     '',
   )
   lines.push(`# ${label}区总账`, '')
+  lines.push('> 区内按知识性质分：`biz/`（业务：业务域/流程）与 `tech/`（技术：组件/接线/公共方法/经验教训）。', '')
   if (domains.length > 0) {
-    lines.push('## 业务域', '')
+    lines.push('## 业务（biz/）', '')
+    lines.push('### 业务域', '')
     lines.push('| 业务域 | 概述 | 文档 |')
     lines.push('|---|---|---|')
     for (const d of domains) {
-      const link = paths?.get(`domain-${d.id}`) ?? `domains/${sanitizeFileName(d.id, 'dom')}.md`
+      const link = paths?.get(`domain-${d.id}`) ?? `biz/domains/${sanitizeFileName(d.id, 'dom')}.md`
       lines.push(`| ${d.name} | ${d.summary || '—'} | ${linkInArea(link)} |`)
     }
     lines.push('')
   }
   if (flows.length > 0) {
-    lines.push('## 业务流程', '')
+    lines.push('### 业务流程', '')
     lines.push('| 流程 | 概述 | 文档 |')
     lines.push('|---|---|---|')
     for (const f of flows) {
-      const link = paths?.get(`flow-${f.id}`) ?? `flows/${sanitizeFileName(f.id, 'flow')}.md`
+      const link = paths?.get(`flow-${f.id}`) ?? `biz/flows/${sanitizeFileName(f.id, 'flow')}.md`
       lines.push(`| ${f.name} | ${f.summary || '—'} | ${linkInArea(link)} |`)
     }
     lines.push('')
   }
+  if (comps.length + pages.length + commons.length > 0) lines.push('## 技术（tech/）', '')
   if (comps.length > 0) {
-    lines.push('## 组件清单', '')
+    lines.push('### 组件清单', '')
     lines.push('| 组件 | 职责 | 文档 |')
     lines.push('|---|---|---|')
     for (const c of comps) {
-      const link = paths?.get(`component-${c.id}`) ?? `components/${sanitizeFileName(c.name, c.id)}.md`
+      const link = paths?.get(`component-${c.id}`) ?? `tech/components/${sanitizeFileName(c.name, c.id)}.md`
       lines.push(`| ${c.name} | ${c.description || '—'} | ${linkInArea(link)} |`)
     }
     lines.push('')
@@ -223,7 +230,7 @@ export function renderAreaReadme(area: Area, bundle: FactsBundle, paths?: KbPath
   return lines.join('\n')
 }
 
-/** kb/<area>/common.md —— 公共方法清单 */
+/** kb/<area>/tech/common.md —— 公共方法清单 */
 export function renderCommon(area: Area, methods: CommonMethodFact[]): string {
   const label = AREA_LABEL[area]
   const lines: string[] = []
@@ -263,7 +270,7 @@ function apiSurfaceTable(surface: ApiMember[]): string[] {
   return rows
 }
 
-/** kb/<area>/components/<Name>.md —— 组件文档 */
+/** kb/<area>/tech/components/<Name>.md —— 组件文档 */
 export function renderComponent(fact: ComponentFact): string {
   const lines: string[] = []
   lines.push(
@@ -290,7 +297,7 @@ export function renderComponent(fact: ComponentFact): string {
   return lines.join('\n')
 }
 
-/** kb/<area>/apis/<service>/README.md —— 接线契约 */
+/** kb/<area>/tech/apis/<service>/README.md —— 接线契约 */
 export function renderWiring(fact: WiringFact): string {
   const lines: string[] = []
   lines.push(
@@ -330,7 +337,7 @@ export function renderWiring(fact: WiringFact): string {
   return lines.join('\n')
 }
 
-/** kb/<area>/domains/<Name>.md —— 业务域事实（全部条目过证据门禁：refs 在证据行号内逐字命中） */
+/** kb/<area>/biz/domains/<Name>.md —— 业务域事实（全部条目过证据门禁：refs 在证据行号内逐字命中） */
 export function renderDomain(fact: DomainFact): string {
   const label = AREA_LABEL[fact.area]
   const lines: string[] = []
@@ -366,7 +373,7 @@ function flowCite(e: FlowEndpoint): string {
   return `\`${e.token}\` @ ${e.file}${e.lines ? `:${e.lines}` : ''}`
 }
 
-/** kb/<area>/flows/<flow-id>.md —— 业务流程链路（调用关系双侧 token 机器可核） */
+/** kb/<area>/biz/flows/<flow-id>.md —— 业务流程链路（调用关系双侧 token 机器可核） */
 export function renderFlow(fact: FlowFact): string {
   const label = AREA_LABEL[fact.area]
   const lines: string[] = []
@@ -453,14 +460,15 @@ export function renderAgentsMd(
   lines.push('> 文档与代码冲突时：**以代码为准**，并回改对应 kb 条目 + 追加 `kb/.changelog.md`，禁止让漂移过夜。', '')
 
   lines.push('## kb 路由（先读知识库再动手）', '')
-  lines.push('1. 开发前先读 `kb/README.md` 定位知识入口，禁止跳过 kb 按通用风格写码')
-  lines.push('2. 公共方法先查 `kb/<区域>/common.md` —— 能复用绝不新造')
-  if (bundle.standards.length > 0) lines.push('3. 分层、命名、信封、分页等以 `kb/standards.md` 为准')
+  lines.push('1. 开发前先读 `kb/README.md` 定位知识入口，禁止跳过 kb 按通用风格写码；区内知识按性质分区：业务知识在 `kb/<区域>/biz/`，技术知识在 `kb/<区域>/tech/`')
+  lines.push('2. 公共方法先查 `kb/<区域>/tech/common.md` —— 能复用绝不新造')
+  lines.push('3. 避坑规则查 `kb/<区域>/tech/lessons.md`（缺陷修复沉淀的经验教训）')
+  if (bundle.standards.length > 0) lines.push('4. 分层、命名、信封、分页等以 `kb/standards.md` 为准')
   const wirings = bundle.wirings
   if (wirings.length > 0) {
-    lines.push('4. 外部服务接线（改到谁先读谁，禁止翻外部平台源码）：')
+    lines.push('5. 外部服务接线（改到谁先读谁，禁止翻外部平台源码）：')
     for (const w of wirings) {
-      const rel = paths?.get(`wiring-${w.id}`) ?? `kb/${w.area}/apis/${kebab(w.service) || w.id}/README.md`
+      const rel = paths?.get(`wiring-${w.id}`) ?? `kb/${w.area}/tech/apis/${kebab(w.service) || w.id}/README.md`
       lines.push(`   - ${w.service} → ${rel}`)
     }
   }
@@ -472,26 +480,30 @@ export function renderAgentsMd(
 
   const docs = opts.docsRoot ?? 'docs'
   if (opts.docsRoot) {
-    lines.push('## 文档体系（工作区共享：按需求/bug 主题聚合）', '')
+    lines.push('## 文档体系（工作区共享：req/bug 分区 + 活跃面板）', '')
     lines.push('> 本仓库在多仓库工作区内：业务文档统一放工作区仓库 `' + docs + '/`（前后端共用一份，随工作区 git 提交）；本仓库只维护 kb/。', '')
   } else {
-    lines.push('## 文档体系（项目自管：按需求/bug 主题聚合）', '')
+    lines.push('## 文档体系（项目自管：req/bug 分区 + 活跃面板）', '')
   }
   lines.push('```')
   lines.push(docs + '/')
-  lines.push('├── README.md            主题总登记表：每行一个主题目录（类型 req/bug + 主题 + 状态 + 日期）')
-  lines.push('├── process/decisions.md append-only 决策日志：[日期][主题] 决策 → 理由（含被否方案）')
-  lines.push('├── <日期>-<主题>/        一个需求一个目录：requirement.md 任务书 / design.md 当前设计 / test-report.md / assets/')
-  lines.push('└── bug-<日期>-<主题>/    一个缺陷一个目录：bug.md 现象/根因/方案 / fix-report.md')
+  lines.push('├── README.md            活跃面板：需求全量登记 + 缺陷仅活跃态（open/blocked）在列')
+  lines.push('├── onboarding.md        新人业务速览（AI 归纳自 kb+docs，细节以各原文为准）')
+  lines.push('├── req/                 需求主题 <日期>-<主题>/：requirement.md 任务书 / design.md 当前设计 / impl-plan.md / test-report.md / assets/')
+  lines.push('├── bug/                 缺陷主题按月分桶 <YYYY-MM>/<DD>-<主题>/：bug.md 现象/根因/方案 / fix-report.md')
+  lines.push('├── design/              跨主题共享设计资产')
+  lines.push('└── process/decisions.md append-only 决策日志：[日期][主题] 决策 → 理由（含被否方案）')
   lines.push('```')
-  lines.push('- 文档铁律：一个需求/bug 一个目录（需求来源不限：用户提出/会议结论/缺陷转化），新建目录必须登记进 `' + docs + '/README.md`，状态（open/done/blocked）原地更新登记表；frontmatter 五字段（tags/description/status/version/date）')
+  lines.push('- 登记铁律：`req/` 新建目录必须在 `' + docs + '/README.md` 登记一行（全量在列）；`bug/` 目录仅活跃态（open/blocked）在列，置 done 的同一笔提交移出登记行——历史靠目录树 + git，删行信息零丢失')
+  lines.push('- 缺陷归属：bug.md 头部记 `belongs-to: req/<目录名>`（无明确归属留空；跨需求只写主归属）')
+  lines.push('- done 门禁（经验教训转正）：置 done 前必答「根因是否模式级」——是（并发/契约/状态同步/落库时序等会复发）→ 提炼进 `kb/<区域>/tech/lessons.md`（业务知识级则增补对应 domain 条目），bug.md 记一行「教训已回写：<kb 路径>」再销账；否（一次性失误）→ 直接移出登记表')
   lines.push('- 设计只留当前有效版：修正 = 原地重写主题目录内 `design.md` 并删除被取代旧版（历史在 git，不保留误导源）')
   lines.push(opts.docsRoot
     ? '- 跨端需求只落一个目录（前后端拆解写在同一目录内分节）；文档变更在**工作区仓库**单独 commit'
     : '- 需求与设计内容归本项目自管，不依赖任何外部平台', '')
 
   lines.push('## 开发流程（设计先行）', '')
-  lines.push('1. 需求先落文档：`' + docs + '/<日期-主题>/requirement.md`（目标/背景/验收条款）；缺陷修复落 `' + docs + '/bug-<日期-主题>/bug.md`（现象/根因/方案）')
+  lines.push('1. 需求先落文档：`' + docs + '/req/<日期-主题>/requirement.md`（目标/背景/验收条款）；缺陷修复落 `' + docs + '/bug/<YYYY-MM>/<DD>-<主题>/bug.md`（现象/根因/方案，头部记 belongs-to 归属需求）')
   lines.push('2. 方案：涉及结构/接口/数据模型变更的，先写或改主题目录内 `design.md`，**人审通过再动码**')
   lines.push('3. 开发：按 kb 路由复用公共方法与组件，按 `kb/standards.md` 落码')
   lines.push('4. 自测：需求验收条款逐条落测试桩（可执行测试用例，**与代码同一个 commit**），跑测试桩 + 交付门禁全绿并留存输出证据；未自测禁止提交')
@@ -507,6 +519,7 @@ export function renderAgentsMd(
 
   lines.push('## 回写义务（每次开发后）', '')
   lines.push('- 新增/修改组件、公共方法、接线 → 更新对应 kb 条目，并追加 `kb/.changelog.md`')
+  lines.push('- 缺陷修复置 done 前过 done 门禁：模式级根因提炼进 `kb/<区域>/tech/lessons.md`（业务知识级增补对应 domain 条目），再移出 docs 登记表')
   lines.push('- 或运行 `aidp writeback`（生成定向回写工作单，agent 会话执行后合并）')
   lines.push('- 知识无关变更（纯内部实现）由 `aidp check` 自动豁免，无需回写')
   lines.push('')

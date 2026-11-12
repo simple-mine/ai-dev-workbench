@@ -53,16 +53,26 @@ function writeIfMissing(file: string, content: string): boolean {
 const DOCS_SEEDS: { file: string; content: string }[] = [
   {
     file: 'docs/README.md',
-    content: `# docs · 主题登记（一个需求/bug 一个目录）
+    content: `# docs · 活跃面板（req/bug 分区）
 
-| 目录 | 类型 | 主题 | 状态 | 日期 |
+登记表只当活跃面板：需求全量在列，缺陷仅活跃态（open/blocked）在列，置 done 的同一笔提交移出缺陷行（历史靠目录树 + git，删行信息零丢失）。
+
+## 需求登记（req/，全量）
+
+| 目录 | 主题 | 状态 | 日期 |
+|---|---|---|---|
+| （示例）2026-10-28-notify-recall/ | 通知撤回 | open | 2026-10-28 |
+
+## 缺陷登记（bug/，仅活跃 open/blocked）
+
+| 目录 | 主题 | 归属需求 | 状态 | 日期 |
 |---|---|---|---|---|
-| （示例）2026-10-28-notify-recall/ | req | 通知撤回 | open | 2026-10-28 |
-| （示例）bug-2026-10-30-login-500/ | bug | 登录接口 500 | done | 2026-10-30 |
+| （示例）2026-10/30-login-500/ | 登录接口 500 | — | open | 2026-10-30 |
 
-- 目录命名：需求 \`<日期>-<主题>/\`（kebab-case），缺陷 \`bug-<日期>-<主题>/\`
-- 目录内固定件：\`requirement.md\`（需求任务书）或 \`bug.md\`（缺陷单）+ \`design.md\`（当前设计）+ \`test-report.md\`（自测报告）+ \`assets/\`（附件），均按需落
-- 铁律：新主题目录必须在此登记一行；状态（open/done/blocked）变化原地更新本表与文档头；验收条款以可执行命令表述
+- 目录落位：需求 \`req/<日期>-<主题>/\`（kebab-case）；缺陷 \`bug/<YYYY-MM>/<DD>-<主题>/\`（按月分桶，无 bug- 前缀——位置即类型）
+- 目录内固定件：\`requirement.md\`（需求任务书）或 \`bug.md\`（缺陷单，头部记 \`belongs-to: req/<目录名>\` 归属，无明确归属留空）+ \`design.md\`（当前设计）+ \`test-report.md\`（自测报告）+ \`assets/\`（附件），均按需落
+- 登记铁律：\`req/\` 新建目录必须登记一行（全量在列）；\`bug/\` 目录仅活跃态在列，置 done 的同一笔提交移出登记行；验收条款以可执行命令表述
+- done 门禁（经验教训转正）：置 done 前必答「根因是否模式级」——是（并发/契约/状态同步/落库时序等会复发）→ 提炼进 \`kb/<区域>/tech/lessons.md\`（业务知识级则增补对应 domain 条目），bug.md 记一行「教训已回写：<kb 路径>」再销账；否（一次性失误）→ 直接移出登记行
 - 设计只留当前有效版：修正 = 原地重写 \`design.md\` 并删除被取代旧版（历史在 git，不保留误导源）
 
 需求与缺陷内容归本项目自管，不依赖任何外部平台。

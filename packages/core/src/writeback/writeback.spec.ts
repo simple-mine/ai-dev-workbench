@@ -79,7 +79,7 @@ describe('回写规划（git 差异 → kb 条目映射）', () => {
     const plan = await planWriteback('budget-notify', tmpRoot, { since: base })
     expect(plan.changed.length).toBeGreaterThanOrEqual(2)
     expect(plan.affectedEntryIds).toContain('wiring-wiring-sms')
-    expect(plan.affectedPaths).toContain('kb/be/apis/sms/README.md')
+    expect(plan.affectedPaths).toContain('kb/be/tech/apis/sms/README.md')
     expect(plan.unmappedFiles).toContain('internal/client/pay.go')
 
     const deleted = deletedSourceFiles(minimalBundle(), ['internal/common/paging.go'])

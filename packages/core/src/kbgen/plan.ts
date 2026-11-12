@@ -15,7 +15,11 @@ export interface PlannedKbEntry {
   factId?: string
 }
 
-/** 由事实包规划 kb 文件树（写哪些文件、各自受哪些源文件影响） */
+/**
+ * 由事实包规划 kb 文件树（写哪些文件、各自受哪些源文件影响）。
+ * 区域内按知识性质二级分区：`biz/`（业务：domains/flows）、`tech/`（技术：components/apis/common）；
+ * 区域总账 README 留区根。lessons.md（经验教训）归人工/回写维护，不在此规划。
+ */
 export function planKbEntries(project: string, bundle: FactsBundle, probe: ProbeReport | null): PlannedKbEntry[] {
   const entries: PlannedKbEntry[] = []
   const usedPaths = new Set<string>()
@@ -61,23 +65,23 @@ export function planKbEntries(project: string, bundle: FactsBundle, probe: Probe
     }
     if (commons.length > 0) {
       const sources = [...new Set(commons.flatMap((c) => collectSources(c)))].slice(0, 80)
-      entries.push({ entryId: `common-${area}`, relPath: uniquePath(`kb/${area}/common.md`), kind: 'common', sources })
+      entries.push({ entryId: `common-${area}`, relPath: uniquePath(`kb/${area}/tech/common.md`), kind: 'common', sources })
     }
     for (const c of comps) {
-      const rel = uniquePath(`kb/${area}/components/${sanitizeFileName(c.name, c.id)}.md`)
+      const rel = uniquePath(`kb/${area}/tech/components/${sanitizeFileName(c.name, c.id)}.md`)
       entries.push({ entryId: `component-${c.id}`, relPath: rel, kind: 'component', sources: collectSources(c), factId: c.id })
     }
     for (const w of wirings) {
-      const rel = uniquePath(`kb/${area}/apis/${kebab(w.service) || w.id}/README.md`)
+      const rel = uniquePath(`kb/${area}/tech/apis/${kebab(w.service) || w.id}/README.md`)
       entries.push({ entryId: `wiring-${w.id}`, relPath: rel, kind: 'wiring', sources: collectSources(w), factId: w.id })
     }
     for (const d of domains) {
       // 文件名取稳定 domain-id 而非可变业务名：重跑换名/换摘要不再产生新文件（OA.md → OA.md-2 旧账的根治）
-      const rel = uniquePath(`kb/${area}/domains/${sanitizeFileName(d.id, 'dom')}.md`)
+      const rel = uniquePath(`kb/${area}/biz/domains/${sanitizeFileName(d.id, 'dom')}.md`)
       entries.push({ entryId: `domain-${d.id}`, relPath: rel, kind: 'domain', sources: collectSources(d), factId: d.id })
     }
     for (const f of flows) {
-      const rel = uniquePath(`kb/${area}/flows/${sanitizeFileName(f.id, 'flow')}.md`)
+      const rel = uniquePath(`kb/${area}/biz/flows/${sanitizeFileName(f.id, 'flow')}.md`)
       entries.push({ entryId: `flow-${f.id}`, relPath: rel, kind: 'flow', sources: collectSources(f), factId: f.id })
     }
   }
