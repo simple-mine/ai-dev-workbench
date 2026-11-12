@@ -7,6 +7,8 @@ import {
   gitLsFiles,
   KB_SIDE_PATHS,
   checkKbFreshness,
+  checkMemoryHygiene,
+  MEMORY_MAX_LINES,
   createDefaultCaller,
   ensureScaffold,
   ensureWorkspaceAgents,
@@ -564,6 +566,17 @@ program
       if (!opts.quiet) {
         const ignored = result.irrelevantCount > 0 ? `（${result.irrelevantCount} 个知识无关变更已豁免）` : ''
         console.log(`✓ ${label}：kb 与源码同步${ignored}`)
+      }
+      const mem = checkMemoryHygiene(rootPath)
+      if (mem && (mem.lines > MEMORY_MAX_LINES || mem.oversized.length > 0)) {
+        if (opts.quiet) {
+          console.error(`[aidp] MEMORY.md 记忆臃肿：${mem.lines} 行，${mem.oversized.length} 条超长`)
+        } else {
+          console.error(`✗ ${label}：MEMORY.md 记忆臃肿（${mem.lines} 行${mem.oversized.length > 0 ? `，${mem.oversized.length} 条超长` : ''}）——按巩固铁律整理：`)
+          console.error('  同主题多条合并为最新态（演进写「曾 A 后定 B」）；done 主题收敛成一行指针；单条超 300 字压缩（细节归 docs 主题目录）')
+          for (const e of mem.oversized.slice(0, 5)) console.error(`    L${e.line}（${e.chars} 字）：${e.preview}`)
+        }
+        process.exit(1)
       }
       return
     }

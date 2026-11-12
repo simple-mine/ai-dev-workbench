@@ -145,7 +145,7 @@ export function renderWorkspaceAgents(ws: WorkspaceInfo): string {
     '|---|---|---|---|',
     '| 业务需求 / 系统设计 / 决策日志 | `docs/`（工作区仓库根，req/bug 分区 + 活跃面板） | **工作区仓库** | 跨端需求一个主题目录（requirement/design 同处），前后端共用；缺陷按月分桶，done 前过教训转正门禁 |',
     '| 代码知识（biz：业务域/流程；tech：组件/接线/规范/教训） | `kb/`（工作区根，**本地模式不入库**） | 不入库 | 基线见 `kb/.manifest.json` 的 `repos`（逐子仓库）；`aidp writeback` 回写、`aidp check` 自检 |',
-    '| agent 项目记忆（术语/风格/调用/踩坑/偏好） | 根 `MEMORY.md` | **工作区仓库** | 会话随手追加一行；提交由人审 |',
+    '| agent 项目记忆（术语/风格/调用/踩坑/偏好） | 根 `MEMORY.md` | **工作区仓库** | 会话随手追加一行；巩固（同主题合并最新态/done 收敛一行指针）；提交由人审 |',
     '',
     '回写分层：改代码 → `aidp writeback --path <工作区根>` 回写根级 kb 并推进基线；业务需求、系统设计、契约语义变化 → 更新 `docs/` 对应主题目录（在**工作区仓库**单独 commit）。',
     '',

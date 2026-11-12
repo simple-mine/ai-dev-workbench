@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { ensureScaffold } from './index.js'
+import { checkMemoryHygiene, ensureScaffold } from './index.js'
 import { WORKSPACE_AGENTS_MARK } from '../workspace/index.js'
 import { copyFixtureToTmp } from '../testing/fixtures.js'
 
@@ -139,5 +139,29 @@ describe('项目脚手架（无状态门禁 + 文档体系，随仓库走）', (
     rmSync(p, { recursive: true, force: true })
     rmSync(p2, { recursive: true, force: true })
     rmSync(p3, { recursive: true, force: true })
+  })
+})
+
+describe('记忆体检（MEMORY.md 巩固门禁）', () => {
+  it('无 MEMORY.md → null 不体检；健康记忆 → 空 oversized', () => {
+    const none = mkdtempSync(path.join(tmpdir(), 'aidp-mem0-'))
+    expect(checkMemoryHygiene(none)).toBeNull()
+    writeFileSync(path.join(none, 'MEMORY.md'), '# 记忆\n\n## 踩坑\n\n- [2026-11-12] 短条目一行\n', 'utf8')
+    const r = checkMemoryHygiene(none)!
+    expect(r.lines).toBe(6)
+    expect(r.oversized).toEqual([])
+    rmSync(none, { recursive: true, force: true })
+  })
+
+  it('超长条目被点名（条目 = 「- [日期]」开头行，非条目长行不计）', () => {
+    const p = mkdtempSync(path.join(tmpdir(), 'aidp-mem1-'))
+    const long = '- [2026-11-12] ' + '长'.repeat(400)
+    writeFileSync(path.join(p, 'MEMORY.md'), '# 记忆\n\n' + long + '\n普通长文本行不计入条目' + 'x'.repeat(500) + '\n- [2026-11-12] 短条目\n', 'utf8')
+    const r = checkMemoryHygiene(p)!
+    expect(r.oversized.length).toBe(1)
+    expect(r.oversized[0]!.line).toBe(3)
+    expect(r.oversized[0]!.chars).toBe(long.length)
+    expect(r.oversized[0]!.preview.endsWith('…')).toBe(true)
+    rmSync(p, { recursive: true, force: true })
   })
 })

@@ -96,7 +96,7 @@ export function projectMemorySeed(project: string): string {
 > **入库的 agent 记忆**：会话中沉淀的项目经验记这里，随本仓库 git 提交，任何 agent 工具/任何人可读。
 > 宿主私有记忆（如 ZCode memory）只存本机环境与纯个人偏好——项目知识只落本文件与 kb/，换工具零损失。
 
-条目铁律：一行一条（\`- [YYYY-MM-DD] 事实\`）；超过三行的详文毕业进 \`kb/\` 或 \`docs/\`，此处只留指针；失效条目删行（历史在 git）。
+条目铁律：一行一条（\`- [YYYY-MM-DD] 事实\`），单条 ≤200 字。追加自由（会话学到就记），巩固定期做：同主题多条合并为一条最新态（演进写「曾 A 后定 B」，轮次细节归 \`docs/\` 主题目录）；done/搁置主题收敛成一行 + 指针；被推翻口径删行（历史在 git）。\`aidp check\` 会体检臃肿（总行数 >100 或单条 >300 字即拦）。
 
 ## 术语与事实（业务名词 / 领域知识）
 
@@ -108,6 +108,34 @@ export function projectMemorySeed(project: string): string {
 
 ## 协作偏好（与本项目团队协作的方式）
 `
+}
+
+/** MEMORY.md 记忆体检阈值（与 check.mjs 单文件版同口径——改这里必须同步改那边） */
+export const MEMORY_MAX_LINES = 100
+export const MEMORY_ENTRY_MAX_CHARS = 300
+
+export interface MemoryHygiene {
+  /** MEMORY.md 总行数 */
+  lines: number
+  /** 超长条目（行号/字数/预览），条目 = 以「- [YYYY-MM-DD]」开头的行 */
+  oversized: { line: number; chars: number; preview: string }[]
+}
+
+/**
+ * 记忆体检：臃肿（总行数超限或存在超长条目）→ 返回问题清单供门禁提示巩固。
+ * 无 MEMORY.md 返回 null（不体检）。巩固铁律见 projectMemorySeed。
+ */
+export function checkMemoryHygiene(projectRoot: string): MemoryHygiene | null {
+  const file = path.join(projectRoot, 'MEMORY.md')
+  if (!existsSync(file)) return null
+  const lines = readFileSync(file, 'utf8').split(/\r?\n/)
+  const oversized: MemoryHygiene['oversized'] = []
+  lines.forEach((l, i) => {
+    if (/^\s*-\s*\[\d{4}-\d{2}-\d{2}\]/.test(l) && l.length > MEMORY_ENTRY_MAX_CHARS) {
+      oversized.push({ line: i + 1, chars: l.length, preview: l.slice(0, 60) + (l.length > 60 ? '…' : '') })
+    }
+  })
+  return { lines: lines.length, oversized }
 }
 
 /** 种子根目录 MEMORY.md：只在缺失时创建，永不覆盖（agent 随手追加，内容归项目自管） */
@@ -147,7 +175,7 @@ const norm = target.replace(/\\\\/g, '/').toLowerCase()
 if (norm.includes('/.zcode/cli/memories/')) {
   console.error(
     '[记忆落点闸] 宿主私有记忆禁写项目知识（纪律见工作区根 AGENTS.md「记忆落点」节）：' +
-      '术语/风格/调用方式/踩坑/协作偏好 → 写工作区根 MEMORY.md 对应小节（一行一条，超三行毕业 kb/ 或 docs/ 留指针）；' +
+      '术语/风格/调用方式/踩坑/协作偏好 → 写工作区根 MEMORY.md 对应小节（一行一条；同主题多条及时合并为最新态，超长压缩归 docs）；' +
       '确属本机环境/纯个人偏好的记忆可用 Bash 直写记忆目录。',
   )
   process.exit(2)
