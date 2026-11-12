@@ -527,7 +527,7 @@ export function renderAgentsMd(
   lines.push('## 记忆落点（项目记忆随仓库走）', '')
   lines.push('- 会话沉淀的项目经验（术语/风格裁决/调用方式/踩坑/协作偏好）记根目录 `MEMORY.md`（与 README.md 同级），随代码同一个 commit 提交，任何 agent 工具可读')
   lines.push('- 宿主私有记忆（如 ZCode memory）只存本机环境与纯个人偏好，**禁止作为项目知识落点**——换工具必须零损失')
-  lines.push('- 超过三行的详文毕业进 `kb/` 或 `docs/`，`MEMORY.md` 只留一行事实 + 指针')
+  lines.push('- 记忆巩固铁律：一行一条、单条 ≤200 字；追加自由，但同主题多条及时合并为一条最新态（演进写「曾 A 后定 B」，轮次细节归 `docs/` 主题目录），done/搁置主题收敛成一行指针，被推翻口径删行（历史在 git）；`aidp check` 体检臃肿（>100 行或单条 >300 字即拦）')
   lines.push('')
 
   lines.push('## 代码底线', '')

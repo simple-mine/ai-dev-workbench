@@ -59,6 +59,29 @@ if (process.env.AIDP_CHECK === 'warn') {
   process.exit(0)
 }
 if (!fs.existsSync(path.join(root, 'kb'))) process.exit(0)
+
+// MEMORY.md 记忆体检（与 core 版 checkMemoryHygiene 同算法——改这里必须同步改那边）：
+// 臃肿（总行数 >100 或存在条目 >300 字）→ 提示巩固铁律后拦截
+{
+  const mem = path.join(root, 'MEMORY.md')
+  if (fs.existsSync(mem)) {
+    const lines = fs.readFileSync(mem, 'utf8').split(/\\r?\\n/)
+    const oversized = []
+    lines.forEach((l, i) => {
+      if (/^\\s*-\\s*\\[\\d{4}-\\d{2}-\\d{2}\\]/.test(l) && l.length > 300) oversized.push({ n: i + 1, len: l.length, head: l.slice(0, 60) })
+    })
+    if (lines.length > 100 || oversized.length > 0) {
+      if (quiet) {
+        console.error('[aidp] MEMORY.md 记忆臃肿：' + lines.length + ' 行，' + oversized.length + ' 条超长')
+      } else {
+        console.error('[aidp] MEMORY.md 记忆臃肿（' + lines.length + ' 行' + (oversized.length > 0 ? '，' + oversized.length + ' 条超长' : '') + '）——按巩固铁律整理：')
+        console.error('    同主题多条合并为最新态（演进写「曾 A 后定 B」）；done 主题收敛成一行指针；单条超 300 字压缩（细节归 docs 主题目录）')
+        oversized.slice(0, 5).forEach((e) => console.error('    L' + e.n + '（' + e.len + ' 字）：' + e.head + '…'))
+      }
+      process.exit(1)
+    }
+  }
+}
 const head = git(['rev-parse', 'HEAD'])
 const kbTracked = head !== null && (git(['ls-files', '--', 'kb']) || '') !== ''
 const manifest = readManifest()
