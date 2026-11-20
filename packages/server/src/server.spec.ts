@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { afterAll, describe, expect, it } from 'vitest'
-import { generateKb } from '@aidp/core'
+import { generateKb, loadProbe, planUnitsWithFiles, saveUnitOutput, walkFiles } from '@aidp/core'
 import { createApp } from './index.js'
 import { copyFixtureToTmp } from './testing.js'
 
@@ -133,5 +133,119 @@ describe('管理台服务端 API', () => {
     expect(data.worklistPath).toContain('worklists')
     expect(data.prompt).toContain(data.worklistPath)
     expect(data.prompt).toContain('.aidp/units/')
+  })
+})
+
+describe('集中式工作区整体接入（扫描根=工作区根）', () => {
+  it('fleet 唯一工作区组、kb 桶仓不进待接入；init 根整备路由 + 子仓 400；merge 后 manifest.repos 逐仓基线、根进舰队', async () => {
+    const app = createApp()
+    const wsRoot = mkdtempSync(path.join(tmpdir(), 'aidp-central-ws-'))
+    try {
+      // 双代码子仓（独立 git，各带一笔提交——repoHeads 需要非空 HEAD）+ kb/ 下预置知识桶仓
+      const web = path.join(wsRoot, 'web')
+      const svc = path.join(wsRoot, 'svc')
+      mkdirSync(path.join(web, 'src/utils'), { recursive: true })
+      writeFileSync(path.join(web, 'package.json'), '{"name":"web"}\n')
+      writeFileSync(path.join(web, 'src', 'utils', 'shared.js'), 'export function formatDate(d) {\n  return d.toISOString().slice(0, 10)\n}\n')
+      mkdirSync(path.join(svc, 'src/main/java/demo'), { recursive: true })
+      writeFileSync(path.join(svc, 'pom.xml'), '<project xmlns="http://maven.apache.org/POM/4.0.0"></project>\n')
+      writeFileSync(
+        path.join(svc, 'src', 'main', 'java', 'demo', 'SmsService.java'),
+        'package demo;\n\npublic class SmsService {\n  public String send(String to) {\n    return to;\n  }\n}\n',
+      )
+      for (const repo of [web, svc]) {
+        await git(repo, 'init', '-b', 'main')
+        await git(repo, 'config', 'user.email', 't@t.local')
+        await git(repo, 'config', 'user.name', 't')
+        await git(repo, 'config', 'core.autocrlf', 'false')
+        await git(repo, 'add', '-A')
+        await git(repo, 'commit', '-m', 'init')
+      }
+      const bucket = path.join(wsRoot, 'kb', 'be-kb')
+      mkdirSync(bucket, { recursive: true })
+      writeFileSync(path.join(bucket, 'README.md'), '# 手写知识桶\n')
+      await git(bucket, 'init', '-b', 'main')
+
+      // fleet：唯一工作区组收编双子仓；kb 桶仓不进待接入
+      const fleetRes = await app.request(`/api/fleet?root=${encodeURIComponent(wsRoot)}`)
+      expect(fleetRes.status).toBe(200)
+      const fleet = (await fleetRes.json()) as {
+        fleet: unknown[]
+        candidates: { name: string }[]
+        workspaces: { root: string; name: string; projectRoots: string[] }[]
+      }
+      expect(fleet.candidates.map((c) => c.name).sort()).toEqual(['svc', 'web'])
+      expect(fleet.workspaces).toHaveLength(1)
+      expect(fleet.workspaces[0]?.root).toBe(wsRoot)
+      expect(fleet.workspaces[0]?.projectRoots.sort()).toEqual([web, svc].sort())
+
+      // init 工作区根：路由 AGENTS.md + 工作区摘要；docs 种工作区版
+      const initRes = await app.request('/api/init', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path: wsRoot }),
+      })
+      expect(initRes.status).toBe(200)
+      const init = (await initRes.json()) as { workspace: { name: string; projects: number } | null }
+      expect(init.workspace?.projects).toBe(2)
+      expect(readFileSync(path.join(wsRoot, 'AGENTS.md'), 'utf8')).toContain('aidp:workspace-agents')
+      expect(readFileSync(path.join(wsRoot, 'docs', 'README.md'), 'utf8')).toContain('工作区')
+
+      // 子仓单独接入被拦（init/analyze/merge 三口都拦）
+      for (const ep of ['/api/init', '/api/analyze', '/api/merge']) {
+        const res = await app.request(ep, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ path: web }),
+        })
+        expect(res.status, ep).toBe(400)
+      }
+
+      // analyze 工作区根：提示词带集中式说明，单元按子仓分 be/fe
+      const analyzeRes = await app.request('/api/analyze', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path: wsRoot }),
+      })
+      expect(analyzeRes.status).toBe(200)
+      const analyze = (await analyzeRes.json()) as { ok: boolean; prompt: string; units: { id: string }[] }
+      expect(analyze.ok).toBe(true)
+      expect(analyze.units.length).toBeGreaterThan(0)
+      expect(analyze.prompt).toContain('多仓库工作区')
+
+      // 注入单元产出 → merge：kb 落工作区根 + manifest.repos 逐仓基线 + bundle/changelog 回写
+      const probe = loadProbe(wsRoot)
+      expect(probe).not.toBeNull()
+      const units = planUnitsWithFiles(probe!, walkFiles(wsRoot))
+      for (const u of units) {
+        saveUnitOutput(wsRoot, u.id, {
+          domains: [{ id: 'demo-domain', name: '演示业务域', area: 'be', summary: '集成测试注入', items: [], evidence: [] }],
+        })
+      }
+      const mergeRes = await app.request('/api/merge', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path: wsRoot }),
+      })
+      expect(mergeRes.status).toBe(200)
+      const merge = (await mergeRes.json()) as { ok: boolean; written: number }
+      expect(merge.ok).toBe(true)
+      expect(merge.written).toBeGreaterThan(0)
+
+      const manifest = JSON.parse(readFileSync(path.join(wsRoot, 'kb', '.manifest.json'), 'utf8')) as {
+        repos: Record<string, { head: string }>
+      }
+      expect(Object.keys(manifest.repos).sort()).toEqual(['svc', 'web'])
+      expect(manifest.repos['web']?.head).toBeTruthy()
+      expect(existsSync(path.join(wsRoot, '.aidp', 'bundle.json'))).toBe(true)
+
+      // 再扫：根以已接入进舰队，待接入清空（子仓不再重复出现）
+      const fleet2Res = await app.request(`/api/fleet?root=${encodeURIComponent(wsRoot)}`)
+      const fleet2 = (await fleet2Res.json()) as { fleet: { root: string }[]; candidates: unknown[] }
+      expect(fleet2.fleet.map((p) => p.root)).toContain(wsRoot)
+      expect(fleet2.candidates).toEqual([])
+    } finally {
+      rmSync(wsRoot, { recursive: true, force: true })
+    }
   })
 })

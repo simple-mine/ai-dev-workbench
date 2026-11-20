@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { findCandidates } from './index.js'
+import { findCandidates, scanFleet } from './index.js'
 
 const base = mkdtempSync(path.join(tmpdir(), 'aidp-candidates-'))
 afterAll(() => rmSync(base, { recursive: true, force: true }))
@@ -51,5 +51,17 @@ describe('候选项目发现（findCandidates）', () => {
     const go = out.find((c) => c.root === goRoot)
     expect(go?.name).toBe('go-svc')
     expect(go?.markers).toContain('go.mod')
+  })
+})
+
+describe('舰队扫描（scanFleet）', () => {
+  it('扫描根本身已接入（kb 落根，集中式工作区根/项目根直指）→ 根纳入舰队', async () => {
+    const wsRoot = makeDir('fleet-ws-root', [path.join('kb', '.manifest.json')])
+    makeDir(path.join('fleet-ws-root', 'web'), ['package.json', path.join('.git', 'config')])
+    makeDir(path.join('fleet-ws-root', 'svc'), ['pom.xml', path.join('.git', 'config')])
+    const fleet = await scanFleet(wsRoot, { maxDepth: 2 })
+    expect(fleet.map((p) => p.root)).toContain(wsRoot)
+    // 子仓库自身无 kb → 不进舰队（整体一份，不逐仓单列）
+    expect(fleet.map((p) => p.root)).not.toContain(path.join(wsRoot, 'web'))
   })
 })

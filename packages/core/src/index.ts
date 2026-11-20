@@ -121,6 +121,7 @@ export {
   describeWorkspace,
   ensureWorkspaceAgents,
   groupWorkspaces,
+  isCentralWorkspaceRoot,
   renderWorkspaceAgents,
   sharedNamePrefix,
   workspaceRepos,

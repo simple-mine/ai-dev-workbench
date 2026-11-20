@@ -305,6 +305,7 @@ function sweepKbUnregistered(projectRoot: string, registered: Set<string>, dryRu
     for (const name of readdirSync(dir)) {
       const abs = path.join(dir, name)
       if (statSync(abs).isDirectory()) {
+        if (name === '.git') continue // 嵌套 git 仓（kb 桶仓）的对象库不扫，二进制不当文本读
         visit(abs)
         continue
       }

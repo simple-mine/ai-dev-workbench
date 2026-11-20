@@ -25,6 +25,8 @@
 
 同一业务系统拆成多个独立 git 仓库（典型：前端仓库 + 后端仓库并排挂在业务目录下）时，知识资产仍按仓库各自独立（门禁锚定各自 git 历史），工作区根只放一份**路由 AGENTS.md**（含生成标记 `aidp:workspace-agents`，幂等更新，人工文件默认保护）：声明仓库结构、跨端开发顺序、分仓库提交纪律。会话打开工作区大目录时以它为总入口。工作区判定：目录自身非项目非仓库且一级子目录 ≥2 个项目；管理台自动分组时对"扫描根直接子项目"额外要求项目名共享业务前缀（按 `-` 分段，如 monitor-dtjk-server/web），避免项目存放区被误聚。
 
+**集中式整体接入（管理台）**：扫描根本身是集中式工作区根时（`isCentralWorkspaceRoot`：`detectWorkspace` 成立，且根 AGENTS.md 带工作区标记 / 根 `kb/.manifest.json` 已存在 / `kb/` 下有预置 git 知识桶仓，三者居一），待接入列表收编为**唯一工作区组**——子仓不拆独立项目、`kb/` 下知识桶仓不进待接入；组内「整体接入（工作区根）」走常规三步（init 时先 `ensureWorkspaceAgents` 整备路由与工作区文档仓，merge 时 `repoHeads=collectRepoHeads` 写 manifest.repos 逐仓基线并回写 bundle/changelog），子仓 init/analyze/merge 被 400 拦截（父级 AGENTS.md 带工作区标记）。已整体接入后扫描根以「已接入」进舰队（`scanFleet` 检查扫描根本身），直接子仓不再重复挂待接入。根级 `kb/` 写入工作区 .gitignore（本地模式不入库）。
+
 ### 保鲜门禁（无状态）
 
 双实现同步维护：`packages/core/src/writeback/check.ts` 与 `scaffold/check-script.ts`（单文件 `.githooks/check.mjs`，随项目走，仅需 node + git）。

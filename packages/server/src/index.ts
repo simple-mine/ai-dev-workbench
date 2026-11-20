@@ -1,11 +1,16 @@
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import {
+  WORKSPACE_AGENTS_MARK,
+  appendChangelog,
   checkKbFreshness,
+  collectRepoHeads,
+  detectWorkspace,
   ensureScaffold,
   ensureWorkspaceAgents,
   groupWorkspaces,
   generateKb,
+  isCentralWorkspaceRoot,
   loadBundle,
   loadManifest,
   loadProbe,
@@ -15,6 +20,8 @@ import {
   probeProject,
   renderWorklist,
   sanitizeDomainEvidence,
+  sanitizeFlowEvidence,
+  saveBundle,
   saveProbe,
   scanFleet,
   findCandidates,
@@ -54,6 +61,16 @@ function projectsRoots(): string[] {
 
 const TEXT_EXT = new Set(['.md', '.json', '.txt', '.yml', '.yaml', '.xml', '.csv', '.mjs', '.ts', '.js', '.py', '.go', '.java'])
 
+/** 父目录已是 aidp 工作区（AGENTS.md 带生成标记）→ 集中式形态下子仓不单独接入 */
+function isWorkspaceMember(root: string): boolean {
+  try {
+    const parentAgents = path.join(root, '..', 'AGENTS.md')
+    return existsSync(parentAgents) && readFileSync(parentAgents, 'utf8').includes(WORKSPACE_AGENTS_MARK)
+  } catch {
+    return false
+  }
+}
+
 function textTree(root: string, dir: string, base = ''): { path: string; size: number }[] {
   const abs = path.join(root, dir)
   if (!existsSync(abs)) return []
@@ -77,7 +94,17 @@ export function createApp(): Hono {
     const root = c.req.query('root') || projectsRoots()[0] || ''
     if (!root || !existsSync(root)) return c.json({ error: `路径不存在：${root}` }, 400)
     const fleet = await scanFleet(root, { maxDepth: 2 })
-    const candidates = findCandidates(root, { maxDepth: 2 })
+    let candidates = findCandidates(root, { maxDepth: 2 })
+    // 集中式工作区根：kb/ 下的知识桶仓不进待接入；已整体接入时直接子仓也不再单独待接入
+    if (isCentralWorkspaceRoot(root)) {
+      const rootOnboarded = existsSync(path.join(root, 'kb', '.manifest.json'))
+      candidates = candidates.filter((p) => {
+        const rel = path.relative(root, p.root).split(path.sep).join('/')
+        if (rel === 'kb' || rel.startsWith('kb/')) return false
+        if (rootOnboarded && !rel.includes('/')) return false
+        return true
+      })
+    }
     const workspaces = groupWorkspaces(root, [...fleet.map((p) => p.root), ...candidates.map((p) => p.root)])
     return c.json({ root, fleet, candidates, workspaces })
   })
@@ -90,6 +117,7 @@ export function createApp(): Hono {
       Promise.resolve(loadManifest(root)),
       checkKbFreshness(root),
     ])
+    const workspace = detectWorkspace(root)
     return c.json({
       root,
       probe,
@@ -101,6 +129,13 @@ export function createApp(): Hono {
         ? readdirSync(path.join(root, '.aidp', 'worklists')).sort()
         : [],
       hasKb: existsSync(path.join(root, 'kb')),
+      workspace: workspace
+        ? {
+            root: workspace.root,
+            name: workspace.name,
+            projects: workspace.projects.map((p) => ({ dir: p.dir, onboarded: p.onboarded })),
+          }
+        : null,
     })
   })
 
@@ -115,16 +150,32 @@ export function createApp(): Hono {
     const body = (await c.req.json().catch(() => ({}))) as { path?: string }
     const root = body.path?.trim() || ''
     if (!root || !existsSync(root)) return c.json({ error: `路径不存在：${root}` }, 400)
+    if (isWorkspaceMember(root)) {
+      return c.json({ error: `父级已是 aidp 工作区（${path.dirname(root)}），子仓不单独接入——请在工作区根执行整体接入` }, 400)
+    }
+    // 工作区根：先整备集中式形态（路由 AGENTS.md + git init 工作区文档仓 + 子仓 gitignore + 共享 docs 种子），再走常规脚手架
+    const wsReport = detectWorkspace(root) ? await ensureWorkspaceAgents(root) : null
     const probe = await probeProject(root)
     saveProbe(root, probe)
     const scaffold = ensureScaffold(root)
-    return c.json({ ok: true, probe: { areas: probe.areas, languages: probe.languages, manifests: probe.manifests, git: probe.git }, scaffold })
+    return c.json({
+      ok: true,
+      probe: { areas: probe.areas, languages: probe.languages, manifests: probe.manifests, git: probe.git },
+      scaffold,
+      workspace: wsReport
+        ? { root: wsReport.workspace.root, name: wsReport.workspace.name, projects: wsReport.workspace.projects.length }
+        : null,
+    })
   })
 
   app.post('/api/analyze', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { path?: string }
     const root = body.path?.trim() || ''
     if (!root || !existsSync(root)) return c.json({ error: `路径不存在：${root}` }, 400)
+    if (isWorkspaceMember(root)) {
+      return c.json({ error: `父级已是 aidp 工作区（${path.dirname(root)}），子仓不单独接入——请在工作区根执行整体接入` }, 400)
+    }
+    const isWorkspace = detectWorkspace(root) !== null
     const probe = await probeProject(root)
     const files = walkFiles(root)
     const units = planUnitsWithFiles(probe, files)
@@ -144,6 +195,12 @@ export function createApp(): Hono {
     const prompt = [
       `请接入此项目到 AIDP 知识库。分析工作单已生成，按以下步骤执行：`,
       ``,
+      ...(isWorkspace
+        ? [
+            `本目录是多仓库工作区（集中式接入）：kb 将落工作区根并按子仓分 be/fe 桶（kb/be/、kb/fe/），知识基线逐子仓记录在 kb/.manifest.json 的 repos；请在 AI 会话中以工作区根 \`${root}\` 为工作目录打开。`,
+            ``,
+          ]
+        : []),
       `1. 读取工作单：${wl}`,
       `2. 逐单元执行：读取该单元任务书列出的全部取证文件，按其输出要求把事实 JSON 写入对应 .aidp/units/<单元ID>.json（每条事实必须带 file/lines 证据，只依据取证文件，宁少报不错报，无事实可提取写 {}）`,
       `3. 全部单元完成后，运行工作单末尾的合并命令，生成 kb/ 与 AGENTS.md`,
@@ -155,7 +212,9 @@ export function createApp(): Hono {
       prompt,
       units: units.map((u) => ({ id: u.id, kind: u.kind, area: u.area, evidenceFiles: u.evidenceFiles.length })),
       pendingUnits: loadUnitOutputs(root, units.map((u) => u.id)).filter((l) => l.output !== null && Object.keys(l.output).length > 0).length,
-      hint: '在 ZCode（或其他 AI 会话）中打开该项目，粘贴上面的提示词执行；完成后回工作台点「③ 合并」',
+      hint: isWorkspace
+        ? '在 ZCode（或其他 AI 会话）中以工作区根为工作目录打开，粘贴上面的提示词执行；完成后回工作台点「③ 合并」'
+        : '在 ZCode（或其他 AI 会话）中打开该项目，粘贴上面的提示词执行；完成后回工作台点「③ 合并」',
     })
   })
 
@@ -163,6 +222,9 @@ export function createApp(): Hono {
     const body = (await c.req.json().catch(() => ({}))) as { path?: string }
     const root = body.path?.trim() || ''
     if (!root || !existsSync(root)) return c.json({ error: `路径不存在：${root}` }, 400)
+    if (isWorkspaceMember(root)) {
+      return c.json({ error: `父级已是 aidp 工作区（${path.dirname(root)}），子仓不单独接入——请在工作区根执行整体接入` }, 400)
+    }
     const probe = loadProbe(root)
     if (!probe) return c.json({ error: '无探测缓存，先执行分析' }, 400)
     const files = walkFiles(root)
@@ -181,9 +243,26 @@ export function createApp(): Hono {
         evidenceDropped.push(...dropped)
         output = { ...output, domains }
       }
+      if (output.flows && output.flows.length > 0) {
+        const { flows, dropped } = sanitizeFlowEvidence(root, output.flows)
+        evidenceDropped.push(...dropped)
+        output = { ...output, flows }
+      }
       merged = mergeUnitOutput(merged, output)
     }
-    const report = generateKb(root, project, merged, probe, {})
+    // 与 CLI mergeAndGenerate 同口径：head 单仓基线 + repoHeads 多仓逐仓基线（工作区根集中式接入的关键）
+    const report = generateKb(root, project, merged, probe, {
+      head: probe.git.head,
+      repoHeads: await collectRepoHeads(root),
+    })
+    saveBundle(root, merged)
+    appendChangelog(root, {
+      title: `workbench · ${project}（管理台合并）`,
+      lines: [
+        `单元 ${valid.length}/${units.length} 有效`,
+        `kb 写入 ${report.written.length} 篇，保护 ${report.protected.length} 篇${report.removed.length > 0 ? `，回收 ${report.removed.length} 篇` : ''}`,
+      ],
+    })
     return c.json({
       ok: true,
       valid: valid.length,
@@ -191,6 +270,7 @@ export function createApp(): Hono {
       written: report.written.length,
       unchanged: report.unchanged.length,
       protected: report.protected.length,
+      removed: report.removed.length,
       evidenceDropped,
     })
   })

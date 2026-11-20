@@ -6,7 +6,8 @@ export default defineConfig({
   server: {
     port: 5174,
     proxy: {
-      '/api': 'http://127.0.0.1:8791',
+      // 默认打 8791；本机已有别的实例占口时，用 AIDP_API_TARGET 指到自己的 AIDP_PORT
+      '/api': process.env.AIDP_API_TARGET ?? 'http://127.0.0.1:8791',
     },
   },
 })

@@ -29,6 +29,13 @@ export interface ProbeInfo {
   fileCount: number
 }
 
+/** 工作区摘要（/api/project 返回：选中目录本身是多仓库工作区时非空） */
+export interface WorkspaceSummary {
+  root: string
+  name: string
+  projects: { dir: string; onboarded: boolean }[]
+}
+
 export interface ProjectDetail {
   root: string
   probe: ProbeInfo | null
@@ -38,6 +45,7 @@ export interface ProjectDetail {
   docsFiles: { path: string; size: number }[]
   worklists: string[]
   hasKb: boolean
+  workspace: WorkspaceSummary | null
 }
 
 export async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -61,14 +69,18 @@ export const postWorkspace = (path: string) =>
   })
 export const getProject = (path: string) => api<ProjectDetail>(`/api/project?path=${encodeURIComponent(path)}`)
 export const getFile = (path: string) => api<{ path: string; content: string }>(`/api/file?path=${encodeURIComponent(path)}`)
-export const postInit = (path: string) => api<{ ok: boolean; scaffold: Record<string, string> }>('/api/init', { method: 'POST', body: JSON.stringify({ path }) })
+export const postInit = (path: string) =>
+  api<{ ok: boolean; scaffold: Record<string, string>; workspace: { root: string; name: string; projects: number } | null }>('/api/init', {
+    method: 'POST',
+    body: JSON.stringify({ path }),
+  })
 export const postAnalyze = (path: string) =>
   api<{ ok: boolean; worklistPath: string; prompt: string; units: { id: string; evidenceFiles: number }[]; hint: string }>('/api/analyze', {
     method: 'POST',
     body: JSON.stringify({ path }),
   })
 export const postMerge = (path: string) =>
-  api<{ ok: boolean; valid: number; total: number; written: number; protected: number }>('/api/merge', {
+  api<{ ok: boolean; valid: number; total: number; written: number; protected: number; removed?: number }>('/api/merge', {
     method: 'POST',
     body: JSON.stringify({ path }),
   })

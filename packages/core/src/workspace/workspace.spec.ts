@@ -1,10 +1,19 @@
-import { mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { generateKb } from '../kbgen/generate.js'
 import { emptyBundle } from '../model/facts.js'
-import { detectWorkspace, ensureWorkspaceAgents, groupWorkspaces, renderWorkspaceAgents, sharedNamePrefix, workspaceRepos } from './index.js'
+import {
+  WORKSPACE_AGENTS_MARK,
+  detectWorkspace,
+  ensureWorkspaceAgents,
+  groupWorkspaces,
+  isCentralWorkspaceRoot,
+  renderWorkspaceAgents,
+  sharedNamePrefix,
+  workspaceRepos,
+} from './index.js'
 
 const base = mkdtempSync(path.join(tmpdir(), 'aidp-workspace-'))
 afterAll(() => rmSync(base, { recursive: true, force: true }))
@@ -71,10 +80,23 @@ describe('工作区路由生成（ensureWorkspaceAgents）', () => {
     const gi = readFileSync(path.join(ws, '.gitignore'), 'utf8')
     expect(gi).toContain('be/')
     expect(gi).toContain('fe/')
+    // 根级 kb 本地模式不入库（基线走 manifest.repos 逐仓判定）
+    expect(gi).toContain('kb/')
 
     const again = await ensureWorkspaceAgents(ws)
     expect(again?.action).toBe('unchanged')
     expect(again?.git).toBe('present')
+
+    // 幂等追加的换行分隔：尾部已有其他块（如 .aidp/）时，新增子仓/根级 kb 也必须独占一行，不串行
+    appendFileSync(path.join(ws, '.gitignore'), '\n# aidp 解析缓存\n.aidp/\n', 'utf8')
+    makeDir(path.join('group-d', 'extra-svc'), ['go.mod', path.join('.git', 'config')])
+    const third = await ensureWorkspaceAgents(ws)
+    expect(third?.action).toBe('updated')
+    const giLines = readFileSync(path.join(ws, '.gitignore'), 'utf8').split(/\r?\n/)
+    expect(giLines).toContain('kb/')
+    expect(giLines).toContain('extra-svc/')
+    expect(giLines).toContain('.aidp/')
+    expect(giLines.some((l) => l !== '.aidp/' && l.includes('.aidp/'))).toBe(false)
 
     const manual = path.join(ws, 'AGENTS.md')
     writeFileSync(manual, '# 人工写的说明\n', 'utf8')
@@ -166,5 +188,57 @@ describe('工作区分组（groupWorkspaces）', () => {
     expect(sharedNamePrefix(['monitor-dtjk-server', 'monitor-dtjk-web'])).toBe('monitor-dtjk')
     expect(sharedNamePrefix(['ai-dev-workbench', 'ontology-workbench', 'ZCode-WorkSpec'])).toBeNull()
     expect(sharedNamePrefix(['onlyone'])).toBeNull()
+  })
+})
+
+describe('集中式工作区根识别（isCentralWorkspaceRoot）与扫描根整体分组', () => {
+  it('kb/ 下预置 git 知识桶仓 → 集中式根；项目存放区（无根级 kb/AGENTS 标记）→ 不是', () => {
+    const central = makeDir('central-ws', [])
+    makeDir(path.join('central-ws', 'ai-audit'), ['package.json', path.join('.git', 'config')])
+    makeDir(path.join('central-ws', 'be-audit'), ['pom.xml', path.join('.git', 'config')])
+    makeDir(path.join('central-ws', 'kb', 'be-kb'), [path.join('.git', 'config'), 'README.md'])
+    expect(isCentralWorkspaceRoot(central)).toBe(true)
+
+    // 存放区：同样 ≥2 项目直挂，但没有根级 kb 桶/AGENTS 标记 → 不当工作区（无关项目不误聚）
+    const storage = makeDir('storage-area', [])
+    makeDir(path.join('storage-area', 'alpha'), ['package.json', path.join('.git', 'config')])
+    makeDir(path.join('storage-area', 'beta'), ['go.mod', path.join('.git', 'config')])
+    expect(isCentralWorkspaceRoot(storage)).toBe(false)
+  })
+
+  it('已集中式接入（根 kb/.manifest.json）或根 AGENTS.md 带生成标记 → 集中式根', () => {
+    const onboardedCentral = makeDir('central-on', [path.join('kb', '.manifest.json')])
+    makeDir(path.join('central-on', 'web'), ['package.json', path.join('.git', 'config')])
+    makeDir(path.join('central-on', 'svc'), ['pom.xml', path.join('.git', 'config')])
+    expect(isCentralWorkspaceRoot(onboardedCentral)).toBe(true)
+
+    const marked = makeDir('central-marked', [])
+    makeDir(path.join('central-marked', 'fe'), ['package.json'])
+    makeDir(path.join('central-marked', 'be'), ['pom.xml'])
+    writeFileSync(path.join(marked, 'AGENTS.md'), `${WORKSPACE_AGENTS_MARK}\n# 工作区路由\n`, 'utf8')
+    expect(isCentralWorkspaceRoot(marked)).toBe(true)
+  })
+
+  it('groupWorkspaces：扫描根本身是集中式工作区 → 唯一一组收编直接子仓（不再拆独立项目、kb 桶仓不聚组）', () => {
+    const scanRoot = makeDir('scan-central', [])
+    const ai = makeDir(path.join('scan-central', 'ai-audit'), ['package.json', path.join('.git', 'config')])
+    const skill = makeDir(path.join('scan-central', 'ai-dev-skill'), ['package.json', path.join('.git', 'config')])
+    const be = makeDir(path.join('scan-central', 'be-audit'), ['pom.xml', path.join('.git', 'config')])
+    const fe = makeDir(path.join('scan-central', 'fe-audit'), ['package.json', path.join('.git', 'config')])
+    makeDir(path.join('scan-central', 'kb', 'be-kb'), [path.join('.git', 'config')])
+    makeDir(path.join('scan-central', 'kb', 'fe-kb'), [path.join('.git', 'config'), 'package.json'])
+
+    const groups = groupWorkspaces(scanRoot, [
+      ai,
+      skill,
+      be,
+      fe,
+      path.join(scanRoot, 'kb', 'be-kb'),
+      path.join(scanRoot, 'kb', 'fe-kb'),
+    ])
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.root).toBe(scanRoot)
+    expect(groups[0]?.name).toBe('scan-central')
+    expect(groups[0]?.projectRoots.sort()).toEqual([ai, skill, be, fe].sort())
   })
 })

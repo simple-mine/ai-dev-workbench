@@ -95,6 +95,8 @@ export function findCandidates(dir: string, opts: { maxDepth?: number } = {}): C
 export async function scanFleet(dir: string, opts: { maxDepth?: number } = {}): Promise<FleetProject[]> {
   const maxDepth = opts.maxDepth ?? 3
   const roots: string[] = []
+  // 扫描根本身已接入（集中式工作区根 kb 落根，或用户把扫描根直接指向项目根）：根本身纳入舰队
+  if (existsSync(path.join(dir, 'kb', '.manifest.json'))) roots.push(dir)
 
   const walk = (current: string, depth: number): void => {
     if (depth > maxDepth) return
