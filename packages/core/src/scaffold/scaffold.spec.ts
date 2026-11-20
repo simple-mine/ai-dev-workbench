@@ -78,6 +78,17 @@ describe('项目脚手架（无状态门禁 + 文档体系，随仓库走）', (
     expect(existsSync(path.join(child, 'MEMORY.md'))).toBe(true)
   })
 
+  it('根自身是工作区根（AGENTS.md 带生成标记）→ 也不种单项目版 docs，门禁照常', () => {
+    const wsLike = path.join(wsBase, 'self-ws')
+    mkdirSync(wsLike, { recursive: true })
+    writeFileSync(path.join(wsLike, 'AGENTS.md'), `${WORKSPACE_AGENTS_MARK}\n# 工作区路由\n`, 'utf8')
+
+    const r = ensureScaffold(wsLike)
+    expect(r.docsSeeds).toEqual([])
+    expect(existsSync(path.join(wsLike, 'docs'))).toBe(false)
+    expect(existsSync(path.join(wsLike, '.githooks', 'check.mjs'))).toBe(true)
+  })
+
   it('已有 .gitignore 追加而不破坏原内容', () => {
     writeFileSync(path.join(tmpRoot, '.gitignore'), '*.log\n', 'utf8')
     const r = ensureScaffold(tmpRoot)

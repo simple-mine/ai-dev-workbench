@@ -260,14 +260,15 @@ export async function ensureWorkspaceAgents(
         git = 'present'
       }
     }
-    // .gitignore：忽略代码子仓库（幂等追加）
+    // .gitignore：忽略代码子仓库 + 根级 kb（本地模式不入库，基线走 manifest.repos 逐仓判定；幂等追加）
     const gi = path.join(dir, '.gitignore')
-    const repoDirs = workspace.projects.map((p) => `${p.dir}/`)
+    const repoDirs = [...workspace.projects.map((p) => `${p.dir}/`), 'kb/']
     const giText = existsSync(gi) ? readFileSync(gi, 'utf8') : ''
     const missing = repoDirs.filter((d) => !new RegExp(`(^|\\n)${d.replace(/[/\\^$*+?.()|[\]{}]/g, '\\$&')}(\\r?\\n|$)`).test(giText))
     if (missing.length > 0) {
       const header = giText.includes('# aidp 代码子仓库') ? '' : '\n# aidp 代码子仓库（独立 git 仓库，不入工作区仓库）\n'
-      writeFileSync(gi, `${giText.replace(/\s*$/, '')}${header}${missing.join('\n')}\n`, 'utf8')
+      // 换行分隔：追加项必须独占一行，不能拼到上一行尾巴（如 .aidp/kb/ 这种串行）
+      writeFileSync(gi, `${giText.replace(/\s*$/, '')}\n${header}${missing.join('\n')}\n`, 'utf8')
     }
     for (const seed of WORKSPACE_DOCS_SEEDS) {
       if (writeIfMissing(seed.file, seed.content)) docsSeeds.push(seed.file)
@@ -332,11 +333,40 @@ export function sharedNamePrefix(names: string[]): string | null {
 }
 
 /**
+ * 扫描根本身是否"集中式工作区根"（管理台整体接入口径）。
+ * 门槛：detectWorkspace 成立（自身非代码项目，一级子目录 ≥2 个项目）；
+ * 信号（满足其一——区分真工作区与项目存放区，防止存放区里无关项目被误聚）：
+ * - 根 AGENTS.md 已带工作区生成标记（生成过路由）；
+ * - 根 kb/.manifest.json 已存在（已集中式接入，kb 落根）；
+ * - kb/ 下有 ≥1 个独立 git 仓（预置 kb 桶仓，如 be-kb/fe-kb）。
+ */
+export function isCentralWorkspaceRoot(dir: string): boolean {
+  if (detectWorkspace(dir) === null) return false
+  if (isAidpWorkspaceRoot(dir)) return true
+  if (existsSync(path.join(dir, 'kb', '.manifest.json'))) return true
+  const kbDir = path.join(dir, 'kb')
+  try {
+    return readdirSync(kbDir, { withFileTypes: true }).some(
+      (e) => e.isDirectory() && !e.name.startsWith('.') && existsSync(path.join(kbDir, e.name, '.git')),
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
  * 把一组项目根按"父目录是否为多仓库工作区"聚合。
+ * - 扫描根本身是集中式工作区：整体聚为唯一一组（kb 桶仓由调用方从候选里剔除），不再拆独立项目；
  * - 父目录 ≠ 扫描根（中间层目录）：≥2 个项目即聚组（显然的工作区嵌套层），组名 = 目录名；
  * - 父目录 = 扫描根：按共享业务前缀聚类成若干子组（存放区里无关项目不误聚），组名 = 前缀。
  */
 export function groupWorkspaces(scanRoot: string, projectRoots: string[]): WorkspaceGroup[] {
+  if (isCentralWorkspaceRoot(scanRoot)) {
+    const members = projectRoots.filter((p) => path.resolve(path.dirname(p)) === path.resolve(scanRoot))
+    if (members.length >= 2) {
+      return [{ root: scanRoot, name: path.basename(scanRoot) || scanRoot, projectRoots: [...members].sort() }]
+    }
+  }
   const byParent = new Map<string, string[]>()
   for (const p of projectRoots) {
     const parent = path.dirname(p)

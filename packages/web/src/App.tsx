@@ -113,7 +113,11 @@ export default function App() {
       try {
         if (kind === 'init') {
           const r = await postInit(selected)
-          message.success(`初始化完成：门禁 ${r.scaffold['checkScript']}，脚本手架已落位`)
+          message.success(
+            r.workspace
+              ? `工作区初始化完成：${r.workspace.name}（${r.workspace.projects} 仓库）路由 AGENTS.md、门禁与共享 docs 已落位`
+              : `初始化完成：门禁 ${r.scaffold['checkScript']}，脚本手架已落位`,
+          )
         } else if (kind === 'analyze') {
           const r = await postAnalyze(selected)
           modal.info({
@@ -133,7 +137,9 @@ export default function App() {
                 </Typography.Paragraph>
                 <p>
                   AI 执行完单元产出后，回到这里点「③ 合并」完成接入。
-                  {detail?.hasKb ? '' : '（门禁与 docs 种子已随本步自动落位，无需再点 ①）'}
+                  {(detail?.manifest.entries ?? 0) > 0 || (detail?.manifest.curated ?? 0) > 0
+                    ? ''
+                    : '（门禁与 docs 种子已随本步自动落位，无需再点 ①）'}
                 </p>
                 <p>
                   <Typography.Text type="secondary">单元：{r.units.map((u) => u.id).join('、')}</Typography.Text>
@@ -143,7 +149,9 @@ export default function App() {
           })
         } else {
           const r = await postMerge(selected)
-          message.success(`合并完成：有效单元 ${r.valid}/${r.total}，写入 ${r.written} 篇，保护 ${r.protected} 篇`)
+          message.success(
+            `合并完成：有效单元 ${r.valid}/${r.total}，写入 ${r.written} 篇，保护 ${r.protected} 篇${r.removed ? `，回收 ${r.removed} 篇` : ''}`,
+          )
         }
         loadDetail(selected)
         loadFleet(root)
@@ -217,6 +225,10 @@ export default function App() {
     return { groups: [...byWs.values()], standalone }
   })()
 
+  // 选中项是否某工作区分组的子仓（集中式形态：子仓不单独接入）；已接入与否看 manifest 条目（预置 kb/ 桶目录不算已接入）
+  const memberWs = workspaces.find((w) => w.projectRoots.includes(selected))
+  const onboarded = (detail?.manifest.entries ?? 0) > 0 || (detail?.manifest.curated ?? 0) > 0
+
   const fleetMenuItems: MenuProps['items'] = [
     {
       key: 'onboarded',
@@ -257,6 +269,18 @@ export default function App() {
             </Space>
           ),
           children: [
+            {
+              key: `ws-onboard-${ws.root}`,
+              icon: <RocketOutlined />,
+              onClick: () => loadDetail(ws.root),
+              style: selected === ws.root ? { background: '#e6f4ff' } : undefined,
+              label: (
+                <Space>
+                  <span>整体接入（工作区根）</span>
+                  <Tag color="processing">集中式</Tag>
+                </Space>
+              ),
+            },
             ...projects.map((p) => projectItem({ root: p.root, name: p.name })),
             {
               key: `ws-gen-${ws.root}`,
@@ -317,7 +341,15 @@ export default function App() {
                   ),
                   children: (
                     <Space direction="vertical" style={{ width: '100%' }} size="middle">
-                      {!detail.hasKb && (
+                      {detail.workspace && (
+                        <Alert
+                          type="info"
+                          showIcon
+                          message={`多仓库工作区：${detail.workspace.name}（${detail.workspace.projects.length} 个独立仓库）`}
+                          description="集中式接入：根级唯一 AGENTS.md，kb 落工作区根并按子仓分 be/fe 桶，知识基线逐子仓记录；子仓库不放治理文件、不单独接入。"
+                        />
+                      )}
+                      {!onboarded && (
                         <Alert
                           type="info"
                           showIcon
@@ -350,9 +382,26 @@ export default function App() {
                         </Descriptions>
                       </Card>
                       <Card title="管理动作">
+                        {memberWs ? (
+                          <Alert
+                            type="warning"
+                            showIcon
+                            message={`该仓库是「${memberWs.name} 工作区」的子仓库——集中式形态不单独接入`}
+                            description="业务知识与门禁收归工作区根统管；请到工作区根执行整体接入（① 初始化 → ② 分析工作单 → ③ 合并）。"
+                            action={
+                              <Button size="small" onClick={() => loadDetail(memberWs.root)}>
+                                前往工作区根
+                              </Button>
+                            }
+                          />
+                        ) : (
                         <Space wrap>
-                          <Button type={!detail.hasKb ? 'primary' : 'default'} icon={<MedicineBoxOutlined />} loading={busy} onClick={() => runAction('init')}>
-                            {detail.hasKb ? '初始化（重新探测+门禁）' : '① 接入初始化（探测+门禁+docs 种子）'}
+                          <Button type={!onboarded ? 'primary' : 'default'} icon={<MedicineBoxOutlined />} loading={busy} onClick={() => runAction('init')}>
+                            {onboarded
+                              ? '初始化（重新探测+门禁）'
+                              : detail.workspace
+                                ? '① 工作区接入初始化（探测+路由 AGENTS+门禁）'
+                                : '① 接入初始化（探测+门禁+docs 种子）'}
                           </Button>
                           <Button icon={<RocketOutlined />} loading={busy} onClick={() => runAction('analyze')}>
                             ② 生成分析工作单（交 AI 会话执行）
@@ -361,6 +410,7 @@ export default function App() {
                             ③ 合并单元产出，生成 kb（完成接入）
                           </Button>
                         </Space>
+                        )}
                         {detail.worklists.length > 0 && (
                           <Typography.Paragraph type="secondary" style={{ marginTop: 12 }}>
                             工作单：{detail.worklists.join('、')}（.aidp/worklists/）

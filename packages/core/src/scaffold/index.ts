@@ -269,10 +269,12 @@ export function ensureScaffold(projectRoot: string, opts: { dryRun?: boolean } =
   // 记忆落点闸：技术强制层，接入即得（含工作区子仓库——会话从工作区根打开时生效）
   const guard = ensureMemoryGuard(projectRoot)
 
-  // 父目录是 aidp 多仓库工作区 → docs 归工作区仓库共享，子仓库不种（避免业务文档分裂）
-  const parentAgents = path.join(projectRoot, '..', 'AGENTS.md')
+  // 父目录是 aidp 多仓库工作区 → docs 归工作区仓库共享，子仓库不种（避免业务文档分裂）；
+  // 根自身是工作区根（AGENTS.md 带生成标记）→ docs 由 ensureWorkspaceAgents 种工作区版，这里同样不种单项目版
+  const agentsMarkedIn = (f: string): boolean =>
+    existsSync(f) && readFileSync(f, 'utf8').includes(WORKSPACE_AGENTS_MARK)
   const inWorkspace =
-    existsSync(parentAgents) && readFileSync(parentAgents, 'utf8').includes(WORKSPACE_AGENTS_MARK)
+    agentsMarkedIn(path.join(projectRoot, '..', 'AGENTS.md')) || agentsMarkedIn(path.join(projectRoot, 'AGENTS.md'))
 
   const docsSeeds: string[] = []
   if (!inWorkspace) {
