@@ -3,11 +3,13 @@ import ReactMarkdown from 'react-markdown'
 import { Alert, App as AntApp, AutoComplete, Button, Card, Descriptions, Empty, Layout, List, Menu, Space, Spin, Tabs, Tag, Typography } from 'antd'
 import type { MenuProps } from 'antd'
 import {
+  DeploymentUnitOutlined,
   FileTextOutlined,
   FolderAddOutlined,
   FolderOpenOutlined,
   FolderOutlined,
   MedicineBoxOutlined,
+  MergeCellsOutlined,
   ProjectOutlined,
   RocketOutlined,
   ThunderboltOutlined,
@@ -298,6 +300,7 @@ export default function App() {
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Header style={{ background: '#001529', display: 'flex', alignItems: 'center', gap: 16 }}>
+        <DeploymentUnitOutlined style={{ color: '#fff', fontSize: 24 }} />
         <Typography.Title level={4} style={{ color: '#fff', margin: 0 }}>
           AIDP 管理台
         </Typography.Title>
@@ -389,7 +392,7 @@ export default function App() {
                             message={`该仓库是「${memberWs.name} 工作区」的子仓库——集中式形态不单独接入`}
                             description="业务知识与门禁收归工作区根统管；请到工作区根执行整体接入（① 初始化 → ② 分析工作单 → ③ 合并）。"
                             action={
-                              <Button size="small" onClick={() => loadDetail(memberWs.root)}>
+                              <Button size="small" icon={<FolderOpenOutlined />} onClick={() => loadDetail(memberWs.root)}>
                                 前往工作区根
                               </Button>
                             }
@@ -406,7 +409,7 @@ export default function App() {
                           <Button icon={<RocketOutlined />} loading={busy} onClick={() => runAction('analyze')}>
                             ② 生成分析工作单（交 AI 会话执行）
                           </Button>
-                          <Button loading={busy} onClick={() => runAction('merge')}>
+                          <Button icon={<MergeCellsOutlined />} loading={busy} onClick={() => runAction('merge')}>
                             ③ 合并单元产出，生成 kb（完成接入）
                           </Button>
                         </Space>
