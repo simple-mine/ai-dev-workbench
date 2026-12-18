@@ -169,7 +169,7 @@ const WORKSPACE_DOCS_SEEDS: { file: string; content: string }[] = [
     file: 'docs/README.md',
     content: `# docs · 活跃面板（工作区共享：req/bug 分区）
 
-本目录是**整个业务系统**的业务文档库，前后端共用，不按仓库拆分。登记表只当活跃面板：需求全量在列，缺陷仅活跃态（open/blocked）在列，置 done 的同一笔提交移出缺陷行（历史靠目录树 + git，删行信息零丢失）。
+本目录是**整个业务系统**的业务文档库，前后端共用，不按仓库拆分。登记表只当活跃面板：需求全量在列，缺陷仅活跃态（open/blocked）在列，置 done 的同一笔提交移出缺陷行（历史靠目录树 + 墓碑行，删行信息零丢失）。
 
 ## 需求登记（req/，全量）
 
@@ -186,6 +186,8 @@ const WORKSPACE_DOCS_SEEDS: { file: string; content: string }[] = [
 - 目录落位：需求 \`req/<日期>-<主题>/\`（kebab-case）；缺陷 \`bug/<YYYY-MM>/<DD>-<主题>/\`（按月分桶，无 bug- 前缀——位置即类型）
 - 目录内固定件：\`requirement.md\`（需求任务书）或 \`bug.md\`（缺陷单，头部记 \`belongs-to: req/<目录名>\` 归属，无明确归属留空）+ \`design.md\`（当前设计，含前后端契约的业务语义）+ \`test-report.md\` + \`assets/\`，均按需落
 - done 门禁（经验教训转正）：置 done 前必答「根因是否模式级」——是（并发/契约/状态同步/落库时序等会复发）→ 提炼进 \`kb/<区域>/tech/lessons.md\`（业务知识级则增补对应 domain 条目），bug.md 记一行「教训已回写：<kb 路径>」再销账；否（一次性失误）→ 直接移出登记行
+- 缺陷单 frontmatter 必填：\`tags\` / \`description\` / \`status\`（open|done|blocked）/ \`version\` / \`date\`，另加 \`belongs-to: req/<目录名>\`（归属需求，可空）
+- 销档（墓碑）：缺陷 done 且教训已转正 → 移出上表，并在表下追加「已办结」注记行（完整路径 + 一句根因 + 教训路径）；docs 未入库时删除目录前必须人工确认
 - 设计只留当前有效版：修正 = 原地重写 \`design.md\` 并删除被取代旧版（历史在 git，不保留误导源）
 - 跨端需求只落**一个目录**（前后端实现拆解写在同一目录内分节）
 - 业务文档归本工作区仓库自管，随工作区 git 提交

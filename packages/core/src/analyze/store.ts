@@ -83,7 +83,7 @@ export function loadUnitOutputs(projectRoot: string, unitIds?: string[]): Loaded
   return out
 }
 
-export function worklistPath(projectRoot: string, reason: 'analyze' | 'writeback'): string {
+export function worklistPath(projectRoot: string, reason: 'analyze' | 'writeback' | 'archive'): string {
   const dir = path.join(aidpDir(projectRoot), 'worklists')
   mkdirSync(dir, { recursive: true })
   const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)

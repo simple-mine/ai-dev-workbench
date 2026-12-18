@@ -9,7 +9,8 @@
 | 项目仓库 | 全部知识资产：kb / AGENTS.md / docs / 保鲜门禁 | 随 git 走，clone 即得 |
 | aidp 工具 | 初始化（init / analyze 生成 kb 骨架）、巡检（scan / check） | 单份 CLI + 管理台，不在日常开发链路上 |
 | AI 开发会话 | 按 AGENTS.md 路由开发，按回写协议维护 kb 与 docs | 提示词驱动，零工具依赖 |
-| 管理台 | 初始化操作、舰队巡检、知识浏览 | server + web，管理员用 |
+| 管理台 | 初始化操作、舰队巡检、知识浏览、归档巡检 | server + web，管理员用 |
+| AI 会话 skill | 接入（kb-onboard）、回写（kb-writeback）、归档销档（kb-archive） | 协议驱动，按工作单执行 |
 
 ### 解析管线（三层）
 
@@ -50,6 +51,17 @@ stale → exit 1（hook 拦截；AIDP_CHECK=warn 显式放行）
 ```
 
 防线分层：pre-commit hook → CI（模板随 scaffold 写入，GitHub Actions 格式）→ 会话内协议 → `aidp scan` 巡检。
+
+### 归档巡检（docs/bug 销档）
+
+缺陷文档按 `docs/bug/<YYYY-MM>/<DD>-<主题>/` 滚动增长，归档 = **教训转正 + 移出活跃表 + 墓碑 + 删除目录**。语义部分（根因是否模式级、提炼哪条教训）需要 LLM，由 AI 会话执行；工作台保持零 LLM。
+
+- 确定性扫描（core `archive`）：读 `bug.md` frontmatter（status/belongs-to）、`docs/README.md` 活跃表与已办结注记、`kb/**/tech/lessons.md` 的 `→ 教训来源` 回链，分类 `ready`（done + 有转正证据）/ `needs-analysis`（done 无证据）/ `drift`（状态与活跃表不一致）/ `active` / `archived`
+- 工作台（`/#/` 归档 Tab 或 `aidp archive`）：展示积压与漂移，生成 `.aidp/worklists/<ts>-archive.md` + 可复制提示词（与 analyze 同构）
+- AI 会话（kb-archive skill）：按工作单读 bug.md 全文提炼教训、写 `kb/<区域>/tech/lessons.md` 并同步 `lessons-index.md`、更新 README 活跃行与墓碑、`status` 置 done；**删除目录前必须把拟删清单交用户确认**（docs 未入库时不可逆）
+- 验收（`aidp archive --verify`）：目录已删、墓碑在、活跃表无行、lessons 回链在
+
+归档巡检独立于保鲜门禁：不拦截提交，只做知识资产的结构性漂移发现。
 
 ### 仓库模块
 
