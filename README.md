@@ -1,6 +1,6 @@
 # AIDP · ai-dev-workbench
 
-AI 代码开发工作台：任意项目接入后自动生成项目自管的知识资产（kb / AGENTS.md / docs），开发由 AI 按协议维护，门禁保证知识不腐化。
+AI 代码开发工作台：任意项目接入后自动生成项目自管的知识资产（kb / AGENTS.md / docs），使用 LLM Wiki 模式，开发由 AI 按协议维护，门禁保证知识不腐化。
 
 ## 功能
 
@@ -8,6 +8,7 @@ AI 代码开发工作台：任意项目接入后自动生成项目自管的知�
 |---|---|
 | 项目初始化 | 探测任意技术栈，生成 kb 知识库、AGENTS.md、docs 文档体系、保鲜门禁 |
 | 管理台 | 项目巡检、知识库/设计文档浏览、初始化与解析操作（管理员用，不在开发链路上） |
+| 归档巡检 | 扫描 docs/bug 的完成未销档/状态漂移，生成归档工作单交 AI 会话执行，回工作台验收墓碑与教训回链 |
 | 开发协议 | AI 按 AGENTS.md 路由开发，变更后按协议回写，代码与知识同一个 commit |
 | 保鲜门禁 | pre-commit / CI 校验「知识相关变更未同步」，随项目仓库走，零依赖 |
 | 栈无关 | Java / Go / Python / Node / Vue… 同一条管线，无预设技术栈 |
@@ -40,6 +41,7 @@ git config core.hooksPath .githooks   # 启用提交门禁（一次性）
 | `aidp init` | 初始化项目（探测、门禁、docs 脚手架） |
 | `aidp analyze [--engine sdk\|agent] [--merge]` | 解析生成 kb |
 | `aidp writeback [--since <ref>] [--merge]` | 变更回写 |
+| `aidp archive [--worklist\|--verify]` | 缺陷文档归档巡检：扫描完成未销档/漂移，生成工作单或验收 |
 | `aidp workspace [--path <dir>]` | 多仓库工作区：识别独立仓库并生成工作区路由 AGENTS.md |
 | `aidp check` | 保鲜门禁（hook / CI 调用） |
 | `aidp scan <dir>` | 多项目巡检 |
@@ -49,11 +51,11 @@ git config core.hooksPath .githooks   # 启用提交门禁（一次性）
 ## 目录结构
 
 ```
-packages/core     核心库：探测 probe / 解析编排 analyze / kb 生成 kbgen / 回写与门禁 writeback / 脚手架 scaffold / 巡检 scan / 工作区 workspace / 门禁命令探测 gates
+packages/core     核心库：探测 probe / 解析编排 analyze / kb 生成 kbgen / 回写与门禁 writeback / 归档巡检 archive / 脚手架 scaffold / 巡检 scan / 工作区 workspace / 门禁命令探测 gates
 packages/cli      aidp 命令行
 packages/server   管理台 API（Hono）
 packages/web      管理台 UI（React + antd）
-skills            AI 会话 skills：kb-onboard（接入）、kb-writeback（回写协议）
+skills            AI 会话 skills：kb-onboard（接入）、kb-writeback（回写协议）、kb-archive（归档销档）
 scripts           install-global.sh（全局命令安装）
 examples          异构测试夹具（Go 纯后端、Vue+FastAPI 前后端）
 docs              design.md（设计）、team-rollout.md（团队推广）
@@ -67,6 +69,6 @@ docs              design.md（设计）、team-rollout.md（团队推广）
 ## 开发本仓库
 
 ```bash
-pnpm test        # vitest（39 例）
+pnpm test        # vitest（109 例）
 pnpm typecheck   # 四包类型检查
 ```
