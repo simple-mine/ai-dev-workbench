@@ -41,11 +41,95 @@ export interface ProjectDetail {
   probe: ProbeInfo | null
   manifest: { project: string; updatedAt: string; entries: number; curated: number }
   check: { status: string; relevant: { status: string; path: string }[]; irrelevantCount: number; anchor: string }
+  archive: {
+    total: number
+    ready: number
+    needsAnalysis: number
+    drift: number
+    archived: number
+    errors: number
+    warnings: number
+    docsTracked: boolean
+  }
   kbFiles: { path: string; size: number }[]
   docsFiles: { path: string; size: number }[]
   worklists: string[]
   hasKb: boolean
   workspace: WorkspaceSummary | null
+}
+
+export type ArchiveVerdict = 'ready' | 'needs-analysis' | 'drift' | 'active'
+
+export interface ArchiveCandidate {
+  dir: string
+  month: string
+  slug: string
+  title: string
+  description: string
+  status: string
+  version: string
+  date: string
+  belongsTo: string
+  lessonWritten: boolean
+  oneOff: boolean
+  pendingLesson: boolean
+  lessonRefs: { file: string; title: string }[]
+  inPanel: boolean
+  fileCount: number
+  verdict: ArchiveVerdict
+  reasons: string[]
+}
+
+export interface ArchiveIssue {
+  severity: 'error' | 'warning'
+  code: string
+  path: string
+  message: string
+}
+
+export interface ArchiveSummary {
+  total: number
+  done: number
+  open: number
+  blocked: number
+  ready: number
+  needsAnalysis: number
+  drift: number
+  active: number
+  archived: number
+  errors: number
+  warnings: number
+}
+
+export interface ArchiveReport {
+  root: string
+  docsDir: string
+  docsTracked: boolean
+  generatedAt: string
+  candidates: ArchiveCandidate[]
+  archived: { dir: string; month: string; slug: string; lessonRefs: { file: string; title: string }[] }[]
+  issues: ArchiveIssue[]
+  panel: { activeRows: number; tombstoneNote: string }
+  summary: ArchiveSummary
+}
+
+export interface ArchiveVerifyResult {
+  root: string
+  generatedAt: string
+  ok: boolean
+  summary: ArchiveSummary
+  candidates: ArchiveCandidate[]
+  archived: ArchiveReport['archived']
+  issues: ArchiveIssue[]
+}
+
+export interface ArchiveWorklistResponse {
+  ok: boolean
+  worklistPath: string
+  prompt: string
+  summary: ArchiveSummary
+  candidates: ArchiveCandidate[]
+  hint: string
 }
 
 export async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -81,6 +165,18 @@ export const postAnalyze = (path: string) =>
   })
 export const postMerge = (path: string) =>
   api<{ ok: boolean; valid: number; total: number; written: number; protected: number; removed?: number }>('/api/merge', {
+    method: 'POST',
+    body: JSON.stringify({ path }),
+  })
+
+export const getArchive = (path: string) => api<ArchiveReport>(`/api/archive?path=${encodeURIComponent(path)}`)
+export const postArchiveWorklist = (path: string) =>
+  api<ArchiveWorklistResponse>('/api/archive/worklist', {
+    method: 'POST',
+    body: JSON.stringify({ path }),
+  })
+export const postArchiveVerify = (path: string) =>
+  api<ArchiveVerifyResult>('/api/archive/verify', {
     method: 'POST',
     body: JSON.stringify({ path }),
   })

@@ -28,6 +28,10 @@ import {
   unitOutputAbsPath,
   walkFiles,
   worklistPath,
+  scanArchive,
+  renderArchiveWorklist,
+  buildArchivePrompt,
+  verifyArchive,
 } from '@aidp/core'
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -117,12 +121,23 @@ export function createApp(): Hono {
       Promise.resolve(loadManifest(root)),
       checkKbFreshness(root),
     ])
+    const archive = await scanArchive(root)
     const workspace = detectWorkspace(root)
     return c.json({
       root,
       probe,
       manifest: { project: manifest.project, updatedAt: manifest.updatedAt, entries: manifest.entries.length, curated: manifest.entries.filter((e) => e.curated).length },
       check,
+      archive: {
+        total: archive.summary.total,
+        ready: archive.summary.ready,
+        needsAnalysis: archive.summary.needsAnalysis,
+        drift: archive.summary.drift,
+        archived: archive.summary.archived,
+        errors: archive.summary.errors,
+        warnings: archive.summary.warnings,
+        docsTracked: archive.docsTracked,
+      },
       kbFiles: textTree(root, 'kb'),
       docsFiles: textTree(root, 'docs'),
       worklists: existsSync(path.join(root, '.aidp', 'worklists'))
@@ -306,6 +321,38 @@ export function createApp(): Hono {
         })),
       },
     })
+  })
+
+  /* --------------------------------- archive --------------------------------- */
+
+  app.get('/api/archive', async (c) => {
+    const root = c.req.query('path') || ''
+    if (!root || !existsSync(root)) return c.json({ error: `路径不存在：${root}` }, 400)
+    return c.json(await scanArchive(root))
+  })
+
+  app.post('/api/archive/worklist', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { path?: string }
+    const root = body.path?.trim() || ''
+    if (!root || !existsSync(root)) return c.json({ error: `路径不存在：${root}` }, 400)
+    const report = await scanArchive(root)
+    const wl = worklistPath(root, 'archive')
+    writeFileSync(wl, renderArchiveWorklist(report, { project: path.basename(root).toLowerCase(), rootPath: root }), 'utf8')
+    return c.json({
+      ok: true,
+      worklistPath: wl,
+      prompt: buildArchivePrompt(root, wl),
+      summary: report.summary,
+      candidates: report.candidates.filter((cand) => cand.verdict !== 'active'),
+      hint: '在 ZCode（或其他 AI 会话）中打开该项目，粘贴上面的提示词执行；完成后回工作台点「验收」',
+    })
+  })
+
+  app.post('/api/archive/verify', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { path?: string }
+    const root = body.path?.trim() || ''
+    if (!root || !existsSync(root)) return c.json({ error: `路径不存在：${root}` }, 400)
+    return c.json(await verifyArchive(root))
   })
 
   return app

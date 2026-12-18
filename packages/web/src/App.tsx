@@ -4,6 +4,7 @@ import { Alert, App as AntApp, AutoComplete, Button, Card, Descriptions, Empty, 
 import type { MenuProps } from 'antd'
 import {
   DeploymentUnitOutlined,
+  DeleteOutlined,
   FileTextOutlined,
   FolderAddOutlined,
   FolderOpenOutlined,
@@ -14,6 +15,7 @@ import {
   RocketOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons'
+import ArchivePanel from './ArchivePanel.js'
 import {
   CandidateProject,
   FleetProject,
@@ -368,6 +370,16 @@ export default function App() {
                         />
                       )}
                       {detail.check.status === 'fresh' && <Alert type="success" showIcon message="kb 与源码同步" />}
+                      {detail.archive &&
+                        detail.archive.total > 0 &&
+                        detail.archive.ready + detail.archive.needsAnalysis + detail.archive.drift > 0 && (
+                          <Alert
+                            type="warning"
+                            showIcon
+                            message={`归档积压：${detail.archive.ready} 个可销档 · ${detail.archive.needsAnalysis} 个待提炼教训 · ${detail.archive.drift} 个状态漂移`}
+                            description="到「归档（docs）」页生成归档工作单，交 AI 会话执行；docs 未入库时删除前需确认。"
+                          />
+                        )}
                       <Card title="项目身份与编码信息">
                         <Descriptions column={2} size="small" bordered>
                           <Descriptions.Item label="区域">{detail.probe?.areas.join(' + ') ?? '—'}</Descriptions.Item>
@@ -440,6 +452,15 @@ export default function App() {
                     </span>
                   ),
                   children: fileList(detail.docsFiles, `${detail.root}/docs`, '还没有 docs —— 初始化会种下主题登记表与决策日志'),
+                },
+                {
+                  key: 'archive',
+                  label: (
+                    <span>
+                      <DeleteOutlined /> 归档（docs）
+                    </span>
+                  ),
+                  children: <ArchivePanel projectRoot={detail.root} />,
                 },
               ]}
             />

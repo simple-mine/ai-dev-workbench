@@ -28,11 +28,11 @@ echo "✓ 全局命令 aidp → $BIN_DIR/aidp（平台仓库 $ROOT_WIN）"
 # 3. ZCode skills
 SKILL_DIR="$HOME/.agents/skills"
 mkdir -p "$SKILL_DIR"
-for s in kb-onboard kb-writeback; do
+for s in kb-onboard kb-writeback kb-archive; do
   rm -rf "$SKILL_DIR/$s"
   cp -r "$ROOT/skills/$s" "$SKILL_DIR/"
 done
-echo "✓ skills 安装 → $SKILL_DIR/kb-onboard, kb-writeback"
+echo "✓ skills 安装 → $SKILL_DIR/kb-onboard, kb-writeback, kb-archive"
 
 echo ""
 echo "下一步："

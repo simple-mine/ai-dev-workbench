@@ -44,9 +44,15 @@ import {
   WORKSPACE_AGENTS_MARK,
   deletedSourceFiles,
   REPOS_BASELINE,
+  scanArchive,
+  renderArchiveWorklist,
+  buildArchivePrompt,
+  verifyArchive,
   type FactsBundle,
   type ProbeReport,
   type UnitOutput,
+  type ArchiveCandidate,
+  type ArchiveIssue,
 } from '@aidp/core'
 import { loadEnv, platformRoot } from './env.js'
 
@@ -648,6 +654,87 @@ program
     const staleCount = fleet.filter((p) => p.status === 'stale').length
     console.log(`\n共 ${fleet.length} 个项目：${fleet.length - staleCount} 健康 · ${staleCount} 待回写`)
     if (staleCount > 0) process.exitCode = 1
+  })
+
+/* -------------------------------- archive -------------------------------- */
+
+interface ArchiveOpts {
+  path?: string
+  worklist?: boolean
+  verify?: boolean
+  json?: boolean
+}
+
+function printArchiveCandidate(c: ArchiveCandidate): void {
+  console.log(`[${c.verdict}] ${c.dir}`)
+  console.log(`    ${c.title}`)
+  console.log(`    status ${c.status}${c.reasons.length > 0 ? ` · ${c.reasons.join('；')}` : ''}`)
+}
+
+function printArchiveIssues(issues: ArchiveIssue[]): void {
+  for (const i of issues) {
+    console.log(`${i.severity === 'error' ? '✗' : '!'} ${i.code} ${i.path}`)
+    console.log(`    ${i.message}`)
+  }
+}
+
+program
+  .command('archive')
+  .description('归档巡检：扫描 docs/bug 的完成未销档/状态漂移（--worklist 生成交 AI 会话执行的工作单）')
+  .option('--path <dir>', '项目根')
+  .option('--worklist', '生成归档工作单（.aidp/worklists/<ts>-archive.md）')
+  .option('--verify', '验收归档结果（error 时非零退出）')
+  .option('--json', 'JSON 输出')
+  .action(async (opts: ArchiveOpts) => {
+    const rootPath = path.normalize(resolveProjectRoot(opts.path))
+    if (opts.worklist) {
+      const report = await scanArchive(rootPath)
+      const wl = worklistPath(rootPath, 'archive')
+      writeFileSync(wl, renderArchiveWorklist(report, { project: projectNameOf(rootPath), rootPath }), 'utf8')
+      console.log(`✓ 归档工作单：${wl}`)
+      console.log(
+        `  待处理 ${report.summary.ready + report.summary.needsAnalysis + report.summary.drift} 个` +
+          `（ready ${report.summary.ready} · needs-analysis ${report.summary.needsAnalysis} · drift ${report.summary.drift}）`,
+      )
+      console.log('')
+      console.log(buildArchivePrompt(rootPath, wl))
+      return
+    }
+
+    const result = opts.verify ? await verifyArchive(rootPath) : await scanArchive(rootPath)
+    const verified = 'ok' in result ? result : null
+    if (opts.json) {
+      console.log(JSON.stringify(result, null, 2))
+      if (verified && !verified.ok) process.exitCode = 1
+      return
+    }
+
+    const { summary } = result
+    const tracked = 'docsTracked' in result ? result.docsTracked : false
+    console.log(`归档巡检 · ${projectNameOf(rootPath)}`)
+    console.log(`缺陷目录 ${summary.total}：done ${summary.done} · open ${summary.open} · blocked ${summary.blocked}`)
+    console.log(
+      `判定：ready ${summary.ready} · needs-analysis ${summary.needsAnalysis} · drift ${summary.drift} · active ${summary.active} · 已销档 ${summary.archived}`,
+    )
+    console.log(`docs：${tracked ? '已入库（删除可由 git 恢复）' : '本地维护未入库（删除不可逆）'}`)
+
+    const todo = result.candidates.filter((c) => c.verdict !== 'active')
+    if (todo.length > 0) {
+      console.log('')
+      for (const c of todo) printArchiveCandidate(c)
+    }
+    if (result.issues.length > 0) {
+      console.log('')
+      printArchiveIssues(result.issues)
+    }
+    if (verified) {
+      console.log('')
+      console.log(verified.ok ? `✓ 归档验收通过（error 0 · warning ${summary.warnings}）` : `✗ 归档验收未通过：${summary.errors} 个 error`)
+      if (!verified.ok) process.exitCode = 1
+    } else if (todo.length > 0) {
+      console.log('')
+      console.log(`下一步：aidp archive --worklist --path "${rootPath}" 生成归档工作单，交 AI 会话执行`)
+    }
   })
 
 /* ------------------------------- workspace ------------------------------- */

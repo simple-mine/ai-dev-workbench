@@ -100,6 +100,21 @@ export { checkKbFreshness, isKbArtifact, KB_SIDE_PATHS } from './writeback/check
 export type { CheckResult, CheckStatus, RepoCheck } from './writeback/check.js'
 export { deletedSourceFiles, planWriteback, REPOS_BASELINE } from './writeback/index.js'
 export type { WritebackPlan } from './writeback/index.js'
+
+export { scanArchive, renderArchiveWorklist, buildArchivePrompt, verifyArchive } from './archive/index.js'
+export type {
+  ArchiveCandidate,
+  ArchiveIssue,
+  ArchiveReport,
+  ArchiveSummary,
+  ArchiveVerdict,
+  ArchiveVerifyResult,
+  ArchiveWorklistMeta,
+  ArchivedDoc,
+  BugDoc,
+  BugStatus,
+  LessonRef,
+} from './archive/index.js'
 export { sanitizeDomainEvidence, sanitizeFlowEvidence, refHitsRange } from './analyze/evidence.js'
 export type { EvidenceDrop } from './analyze/evidence.js'
 export type { DomainFact, DomainItem, FlowEndpoint, FlowFact, FlowStep } from './model/facts.js'

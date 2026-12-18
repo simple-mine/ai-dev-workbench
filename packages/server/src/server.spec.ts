@@ -249,3 +249,60 @@ describe('集中式工作区整体接入（扫描根=工作区根）', () => {
     }
   })
 })
+
+describe('归档巡检 API（docs/bug 扫描 / 工作单 / 验收）', () => {
+  it('GET /api/archive + POST worklist/verify', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'aidp-archive-api-'))
+    try {
+      mkdirSync(path.join(root, 'docs', 'bug', '2026-01', '01-done'), { recursive: true })
+      writeFileSync(
+        path.join(root, 'docs', 'bug', '2026-01', '01-done', 'bug.md'),
+        '---\ntags: [bug]\ndescription: 已转正\ndate: 2026-01-01\nstatus: done\nversion: v1\n---\n\n# 01-done\n\n- 教训已回写：kb/be/tech/lessons.md\n',
+        'utf8',
+      )
+      mkdirSync(path.join(root, 'docs', 'bug', '2026-01', '02-open'), { recursive: true })
+      writeFileSync(
+        path.join(root, 'docs', 'bug', '2026-01', '02-open', 'bug.md'),
+        '---\ntags: [bug]\ndescription: 处理中\ndate: 2026-01-02\nstatus: open\nversion: v1\n---\n\n# 02-open\n',
+        'utf8',
+      )
+      writeFileSync(
+        path.join(root, 'docs', 'README.md'),
+        '# docs\n\n## 缺陷登记（bug/，仅活跃 open/blocked）\n\n| 目录 | 主题 | 归属需求 | 状态 | 日期 |\n|---|---|---|---|---|\n| bug/2026-01/02-open/ | 处理中 | — | open | 2026-01-02 |\n',
+        'utf8',
+      )
+
+      const app = createApp()
+      const scanRes = await app.request(`/api/archive?path=${encodeURIComponent(root)}`)
+      expect(scanRes.status).toBe(200)
+      const scan = (await scanRes.json()) as { summary: { total: number; ready: number; active: number } }
+      expect(scan.summary.total).toBe(2)
+      expect(scan.summary.ready).toBe(1)
+      expect(scan.summary.active).toBe(1)
+
+      const wlRes = await app.request('/api/archive/worklist', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path: root }),
+      })
+      expect(wlRes.status).toBe(200)
+      const wl = (await wlRes.json()) as { ok: boolean; worklistPath: string; prompt: string; candidates: unknown[] }
+      expect(wl.ok).toBe(true)
+      expect(wl.worklistPath).toContain('archive')
+      expect(wl.prompt).toContain('aidp archive --verify')
+      expect(wl.candidates.length).toBe(1)
+
+      const verifyRes = await app.request('/api/archive/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path: root }),
+      })
+      expect(verifyRes.status).toBe(200)
+      const verify = (await verifyRes.json()) as { ok: boolean; summary: { ready: number } }
+      expect(verify.ok).toBe(true)
+      expect(verify.summary.ready).toBe(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
