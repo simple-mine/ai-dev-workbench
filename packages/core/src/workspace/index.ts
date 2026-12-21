@@ -157,6 +157,7 @@ export function renderWorkspaceAgents(ws: WorkspaceInfo): string {
     '4. **保鲜门禁**：`aidp check --path <工作区根>`——本地模式按 `kb/.manifest.json` 的 `repos` 逐子仓库判定；知识相关源码变更未回写 → 拦截，跑 `aidp writeback` 后放行；确属无需沉淀，用户明示后才可 `AIDP_CHECK=warn` 放行。',
     '5. **接入/回写全部在工作区根执行**：`aidp analyze --path <工作区根>`（kb 自动按子仓库分 be/fe 区）；子仓库不放任何治理文件，也不单独接入。',
     '6. **结构变化**（子仓库增删）后重新生成本文件：`aidp workspace --path "<工作区根>"`。',
+    '7. **临时产物纪律**：排查/自测的临时脚本、日志、截图、测试数据统一放工作区根 `.tmp/<票号或主题>/`（不入库，`.gitignore` 已排除）；任务闭环或归档后清除该目录，只保留最新可复用工具。',
     '',
     '> 本文件由 aidp 工作区模式生成；工作区仓库只管 docs/ 与本文件，代码子仓库被 .gitignore 排除。',
   )
@@ -262,16 +263,27 @@ export async function ensureWorkspaceAgents(
         git = 'present'
       }
     }
-    // .gitignore：忽略代码子仓库 + 根级 kb（本地模式不入库，基线走 manifest.repos 逐仓判定；幂等追加）
+    // .gitignore：忽略代码子仓库 + 根级 kb + agent 临时产物（幂等追加）
     const gi = path.join(dir, '.gitignore')
     const repoDirs = [...workspace.projects.map((p) => `${p.dir}/`), 'kb/']
     const giText = existsSync(gi) ? readFileSync(gi, 'utf8') : ''
-    const missing = repoDirs.filter((d) => !new RegExp(`(^|\\n)${d.replace(/[/\\^$*+?.()|[\]{}]/g, '\\$&')}(\\r?\\n|$)`).test(giText))
-    if (missing.length > 0) {
-      const header = giText.includes('# aidp 代码子仓库') ? '' : '\n# aidp 代码子仓库（独立 git 仓库，不入工作区仓库）\n'
-      // 换行分隔：追加项必须独占一行，不能拼到上一行尾巴（如 .aidp/kb/ 这种串行）
-      writeFileSync(gi, `${giText.replace(/\s*$/, '')}\n${header}${missing.join('\n')}\n`, 'utf8')
+    // 换行分隔：追加项必须独占一行，不能拼到上一行尾巴（如 .aidp/kb/ 这种串行）
+    const appendBlock = (text: string, lines: string[], signal: string, header: string): string => {
+      if (lines.length === 0) return text
+      const head = text.includes(signal) ? '' : `\n${header}\n`
+      return `${text.replace(/\s*$/, '')}\n${head}${lines.join('\n')}\n`
     }
+    const missing = repoDirs.filter((d) => !new RegExp(`(^|\\n)${d.replace(/[/\\^$*+?.()|[\]{}]/g, '\\$&')}(\\r?\\n|$)`).test(giText))
+    let giNext = appendBlock(
+      giText,
+      missing,
+      '# aidp 代码子仓库',
+      '# aidp 代码子仓库（独立 git 仓库，不入工作区仓库）',
+    )
+    if (!/(^|\n)\.tmp\/?(\r?\n|$)/.test(giNext)) {
+      giNext = appendBlock(giNext, ['.tmp/'], '# agent 临时产物', '# agent 临时产物（不入库；任务闭环/归档后清除）')
+    }
+    if (giNext !== giText) writeFileSync(gi, giNext, 'utf8')
     for (const seed of WORKSPACE_DOCS_SEEDS) {
       if (writeIfMissing(seed.file, seed.content)) docsSeeds.push(seed.file)
     }

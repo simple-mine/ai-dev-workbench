@@ -508,6 +508,11 @@ export function renderAgentsMd(
   lines.push('3. 开发：按 kb 路由复用公共方法与组件，按 `kb/standards.md` 落码')
   lines.push('4. 自测：需求验收条款逐条落测试桩（可执行测试用例，**与代码同一个 commit**），跑测试桩 + 交付门禁全绿并留存输出证据；未自测禁止提交')
   lines.push('5. 回写：更新受影响 kb 条目与设计文档，有决策追加 `decisions.md` → **与代码同一个 commit**（门禁校验）')
+  lines.push(
+    opts.docsRoot
+      ? '6. 临时产物：排查/自测的临时脚本、日志、截图、测试数据统一放工作区根 `.tmp/<票号或主题>/`（不入库，`.gitignore` 已排除）；任务闭环或归档后清除，只保留最新可复用工具'
+      : '6. 临时产物：排查/自测的临时脚本、日志、截图、测试数据统一放项目根 `.tmp/<票号或主题>/`（不入库，`.gitignore` 已排除）；任务闭环或归档后清除，只保留最新可复用工具',
+  )
   lines.push('')
 
   lines.push('## Git 协议', '')
