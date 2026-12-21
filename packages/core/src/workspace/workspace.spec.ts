@@ -56,6 +56,8 @@ describe('工作区探测（detectWorkspace）', () => {
     expect(md).toContain('`old-svc/`')
     expect(md).toContain('唯一的 AGENTS.md')
     expect(md).toContain('git -C')
+    expect(md).toContain('临时产物纪律')
+    expect(md).toContain('.tmp/<票号或主题>/')
     // 集中式话术：不再有分布式表述
     expect(md).not.toContain('各自独立维护')
     expect(md).not.toContain('未接入')
@@ -77,11 +79,14 @@ describe('工作区路由生成（ensureWorkspaceAgents）', () => {
     expect(agents).toContain('工作区仓库')
     expect(agents).toContain('MEMORY.md')
     expect(agents).toContain('kb 落工作区根，按区域分桶')
+    expect(agents).toContain('.tmp/<票号或主题>/')
     const gi = readFileSync(path.join(ws, '.gitignore'), 'utf8')
     expect(gi).toContain('be/')
     expect(gi).toContain('fe/')
     // 根级 kb 本地模式不入库（基线走 manifest.repos 逐仓判定）
     expect(gi).toContain('kb/')
+    // agent 临时产物统一 .tmp/ 且不入库
+    expect(gi).toContain('.tmp/')
 
     const again = await ensureWorkspaceAgents(ws)
     expect(again?.action).toBe('unchanged')
@@ -96,7 +101,9 @@ describe('工作区路由生成（ensureWorkspaceAgents）', () => {
     expect(giLines).toContain('kb/')
     expect(giLines).toContain('extra-svc/')
     expect(giLines).toContain('.aidp/')
+    expect(giLines).toContain('.tmp/')
     expect(giLines.some((l) => l !== '.aidp/' && l.includes('.aidp/'))).toBe(false)
+    expect(giLines.filter((l) => l === '.tmp/').length).toBe(1)
 
     const manual = path.join(ws, 'AGENTS.md')
     writeFileSync(manual, '# 人工写的说明\n', 'utf8')

@@ -53,7 +53,8 @@ export function renderArchiveWorklist(report: ArchiveReport, meta: ArchiveWorkli
   head.push('5. 更新 `docs/README.md`：把 done 的目录移出活跃表行，并在已办结注记追加墓碑（完整路径 + 一句根因 + 教训路径）')
   head.push('6. bug.md 记「教训已回写：<kb 路径>」或一次性标记，`status` 置 done')
   head.push('7. **删除目录前必须把拟删清单交给用户确认**（docs 未入库时不可逆；用户确认后才删）')
-  head.push('8. 完成后运行验收命令并把报告贴回来；bug.md 证据不足时标「需人工复核」，不要臆造教训', '')
+  head.push('8. **清理临时产物**：随删除清单一并清理该票的 `.tmp/<票号或主题>/` 临时目录（工作区/项目根；不入库）——只保留最新可复用工具，其余清除')
+  head.push('9. 完成后运行验收命令并把报告贴回来；bug.md 证据不足时标「需人工复核」，不要臆造教训', '')
   head.push('## 待处理候选', '')
   head.push(todo.length > 0 ? todo.map(candidateBlock).join('\n') : '（没有待处理候选）', '')
   head.push('## 拟删清单（用户确认后删除）', '')
@@ -79,7 +80,7 @@ export function buildArchivePrompt(root: string, worklistPath: string): string {
     `1. 读取工作单：${worklistPath}`,
     `2. 逐候选读 bug.md 全文，判断根因是否模式级；模式级教训写 kb/<区域>/tech/lessons.md 并同步 kb/lessons-index.md（若存在），一次性则在 bug.md 记「教训：无（一次性失误，无需 lessons）」`,
     `3. 更新 docs/README.md：done 目录移出活跃表行，追加墓碑（完整路径 + 一句根因 + 教训路径）；bug.md 记「教训已回写」/一次性标记并置 status: done`,
-    `4. 删除目录前把拟删清单交给用户确认（docs 未入库时不可逆）`,
+    `4. 删除目录前把拟删清单交给用户确认（docs 未入库时不可逆）；同步清理该票临时产物 \`.tmp/<票号或主题>/\`（只留最新可复用工具）`,
     `5. 完成后运行 \`aidp archive --verify --path "${root}"\`，把验收报告贴回`,
   ].join('\n')
 }

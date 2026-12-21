@@ -30,7 +30,9 @@ describe('项目脚手架（无状态门禁 + 文档体系，随仓库走）', (
     const memoryText = readFileSync(path.join(tmpRoot, 'MEMORY.md'), 'utf8')
     expect(memoryText).toContain('入库的 agent 记忆')
     expect(memoryText).toContain('## 踩坑')
-    expect(readFileSync(path.join(tmpRoot, '.gitignore'), 'utf8')).toContain('.aidp/')
+    const gi1 = readFileSync(path.join(tmpRoot, '.gitignore'), 'utf8')
+    expect(gi1).toContain('.aidp/')
+    expect(gi1).toContain('.tmp/')
     // 记忆落点闸：脚本 + config 注册一次装好
     expect(r1.guard).toBe('written')
     expect(existsSync(path.join(tmpRoot, '.zcode', 'hooks', 'guard-memory.mjs'))).toBe(true)
@@ -90,12 +92,14 @@ describe('项目脚手架（无状态门禁 + 文档体系，随仓库走）', (
   })
 
   it('已有 .gitignore 追加而不破坏原内容', () => {
-    writeFileSync(path.join(tmpRoot, '.gitignore'), '*.log\n', 'utf8')
+    writeFileSync(path.join(tmpRoot, '.gitignore'), '*.log\n.aidp/\n', 'utf8')
     const r = ensureScaffold(tmpRoot)
     expect(r.gitignore).toBe('added')
     const text = readFileSync(path.join(tmpRoot, '.gitignore'), 'utf8')
     expect(text).toContain('*.log')
     expect(text).toContain('.aidp/')
+    expect(text).toContain('.tmp/')
+    expect(text.match(/^\.aidp\/$/gm)?.length).toBe(1)
   })
 
   it('记忆落点闸合并规则：已有钩子配置追加不破坏 / 已注册只同步脚本 / 显式禁用与坏 JSON 跳过', () => {

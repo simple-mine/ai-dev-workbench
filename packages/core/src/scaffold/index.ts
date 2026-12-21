@@ -249,15 +249,18 @@ export function ensureMemoryGuard(projectRoot: string): 'written' | 'present' | 
 export function ensureScaffold(projectRoot: string, opts: { dryRun?: boolean } = {}): ScaffoldReport {
   const gitignoreFile = path.join(projectRoot, '.gitignore')
   let gitignore: ScaffoldReport['gitignore'] = 'present'
-  if (existsSync(gitignoreFile)) {
-    const text = readFileSync(gitignoreFile, 'utf8')
-    if (!/(^|\n)\.aidp\/?(\r?\n|$)/.test(text)) {
-      if (!opts.dryRun) writeFileSync(gitignoreFile, text.replace(/\s*$/, '') + '\n\n# aidp 解析缓存（可再生）\n.aidp/\n', 'utf8')
+  {
+    const text = existsSync(gitignoreFile) ? readFileSync(gitignoreFile, 'utf8') : ''
+    let next = text
+    const appendBlock = (block: string) => {
+      next = next.length > 0 ? `${next.replace(/\s*$/, '')}\n\n${block}` : block
+    }
+    if (!/(^|\n)\.aidp\/?(\r?\n|$)/.test(next)) appendBlock('# aidp 解析缓存（可再生）\n.aidp/\n')
+    if (!/(^|\n)\.tmp\/?(\r?\n|$)/.test(next)) appendBlock('# agent 临时产物（不入库；任务闭环/归档后清除）\n.tmp/\n')
+    if (next !== text) {
+      if (!opts.dryRun) writeFileSync(gitignoreFile, next, 'utf8')
       gitignore = 'added'
     }
-  } else {
-    if (!opts.dryRun) writeFileSync(gitignoreFile, '# aidp 解析缓存（可再生）\n.aidp/\n', 'utf8')
-    gitignore = 'added'
   }
   if (opts.dryRun) {
     return { gitignore, hook: 'unchanged', checkScript: 'unchanged', memory: 'present', guard: 'present', docsSeeds: [] }

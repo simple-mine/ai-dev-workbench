@@ -116,12 +116,15 @@ describe('归档巡检（docs/bug 扫描与分类）', () => {
     expect(markdown).toContain('[drift] docs/bug/2026-01/04-open-drift')
     expect(markdown).not.toContain('[active] docs/bug/2026-01/03-open-panel')
     expect(markdown).toContain('删除目录前必须把拟删清单交给用户确认')
+    expect(markdown).toContain('清理临时产物')
+    expect(markdown).toContain('.tmp/<票号或主题>/')
     expect(markdown).toContain('aidp archive --verify --path')
 
     const prompt = buildArchivePrompt(root, '/tmp/x-archive.md')
     expect(prompt).toContain('/tmp/x-archive.md')
     expect(prompt).toContain('aidp archive --verify')
     expect(prompt).toContain('用户确认')
+    expect(prompt).toContain('.tmp/<票号或主题>/')
   })
 
   it('验收：error 存在时 ok=false（done 仍在活跃表 / 缺 bug.md）', async () => {

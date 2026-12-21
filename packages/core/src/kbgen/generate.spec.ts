@@ -227,6 +227,8 @@ describe('kb 生成器', () => {
     expect(text).toContain('代码底线')
     expect(text).toContain('记忆落点')
     expect(text).toContain('MEMORY.md')
+    expect(text).toContain('临时产物')
+    expect(text).toContain('.tmp/<票号或主题>/')
     expect(text).toContain(AGENTS_MANUAL_BEGIN)
   })
 
