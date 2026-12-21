@@ -70,6 +70,7 @@ describe('回写规划（git 差异 → kb 条目映射）', () => {
     // 改一个已登记源文件 + 提交
     appendFileSync(path.join(tmpRoot, 'internal/client/sms.go'), '\n// new comment for writeback test\n')
     writeFileSync(path.join(tmpRoot, 'internal/client/pay.go'), 'package client\n\n// 新接线：支付网关（占位）\n')
+    appendFileSync(path.join(tmpRoot, 'main.go'), '\n// unrelated tweak\n')
     await git(tmpRoot, 'add', '-A')
     await git(tmpRoot, 'commit', '-m', 'change sms + add pay')
 
@@ -81,6 +82,15 @@ describe('回写规划（git 差异 → kb 条目映射）', () => {
     expect(plan.affectedEntryIds).toContain('wiring-wiring-sms')
     expect(plan.affectedPaths).toContain('kb/be/tech/apis/sms/README.md')
     expect(plan.unmappedFiles).toContain('internal/client/pay.go')
+
+    // 三档分层（清单消费面）：引用命中必核 / 启发式目录必扫 / 其余至少过一眼
+    expect(plan.tiers.referenced.map((c) => c.path)).toContain('internal/client/sms.go')
+    expect(plan.tiers.heuristic.map((c) => c.path)).toContain('internal/client/pay.go')
+    expect(plan.tiers.other.map((c) => c.path)).toContain('main.go')
+    // 提交归因：区间内唯一提交，文件齐
+    expect(plan.commits.map((g) => g.subject)).toEqual(['change sms + add pay'])
+    expect(plan.commits[0]?.hash).not.toBe('')
+    expect(plan.commits[0]?.files).toEqual(expect.arrayContaining(['internal/client/sms.go', 'internal/client/pay.go', 'main.go']))
 
     const deleted = deletedSourceFiles(minimalBundle(), ['internal/common/paging.go'])
     expect(deleted).toContain('cm-parse-paging')

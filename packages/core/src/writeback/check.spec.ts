@@ -138,6 +138,35 @@ describe('kb 保鲜门禁（无状态：kb 文档本体 + git 历史推导）', 
     await git(tmpRoot, 'commit', '-m', 'code + design doc')
     expect((await checkKbFreshness(tmpRoot)).status).toBe('fresh')
   })
+
+  it('漂移归因：commits 按提交聚合（新→旧），worktree 归空 hash 组且排最前；同一文件多次触碰出现在多个组', async () => {
+    appendFileSync(path.join(tmpRoot, 'internal/client/sms.go'), '\n// drift topic A\n')
+    await git(tmpRoot, 'add', 'internal/client/sms.go')
+    await git(tmpRoot, 'commit', '-m', 'feat: 漂移主题A')
+    appendFileSync(path.join(tmpRoot, 'internal/client/sms.go'), '\n// drift topic B\n')
+    await git(tmpRoot, 'add', 'internal/client/sms.go')
+    await git(tmpRoot, 'commit', '-m', 'fix: 漂移主题B')
+    appendFileSync(path.join(tmpRoot, 'internal/client/sms.go'), '\n// drift worktree\n')
+
+    const r = await checkKbFreshness(tmpRoot)
+    expect(r.status).toBe('stale')
+    const commits = r.commits ?? []
+    expect(commits).toHaveLength(3)
+    expect(commits[0]?.hash).toBe('')
+    expect(commits[0]?.subject).toBe('未提交变更')
+    expect(commits[0]?.files).toEqual(['internal/client/sms.go'])
+    expect(commits[1]?.subject).toBe('fix: 漂移主题B')
+    expect(commits[2]?.subject).toBe('feat: 漂移主题A')
+    expect(commits[1]?.hash).not.toBe('')
+    expect(commits[1]?.date).not.toBe('')
+    expect(commits.filter((g) => g.files.includes('internal/client/sms.go'))).toHaveLength(3)
+
+    // 清场：入库同步 kb → fresh
+    appendFileSync(path.join(tmpRoot, 'kb/be/tech/apis/sms/README.md'), '\n<!-- 归因用例同步 -->\n')
+    await git(tmpRoot, 'add', '-A')
+    await git(tmpRoot, 'commit', '-m', 'code + kb (attribution)')
+    expect((await checkKbFreshness(tmpRoot)).status).toBe('fresh')
+  })
 })
 
 describe('kb 保鲜门禁（本地模式：kb 不入库，manifest.head 为知识基线）', () => {

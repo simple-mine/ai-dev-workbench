@@ -40,7 +40,24 @@ export interface ProjectDetail {
   root: string
   probe: ProbeInfo | null
   manifest: { project: string; updatedAt: string; entries: number; curated: number }
-  check: { status: string; relevant: { status: string; path: string }[]; irrelevantCount: number; anchor: string }
+  check: {
+    status: string
+    relevant: { status: string; path: string }[]
+    irrelevantCount: number
+    anchor: string
+    /** 漂移的提交归因（stale 时非空；hash '' 为未提交） */
+    commits?: { hash: string; subject: string; date: string; files: string[] }[]
+    /** 回溯漏判：曾判"无需沉淀"的豁免文件现被 kb 引用 */
+    retroHits?: { path: string; date: string }[]
+    /** 多仓库工作区：逐子仓判定明细（路径带 <dir>/ 前缀） */
+    repos?: {
+      dir: string
+      head: string
+      stale: boolean
+      relevant: { status: string; path: string }[]
+      commits?: { hash: string; subject: string; date: string; files: string[] }[]
+    }[]
+  }
   archive: {
     total: number
     ready: number

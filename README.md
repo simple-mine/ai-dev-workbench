@@ -40,10 +40,11 @@ git config core.hooksPath .githooks   # 启用提交门禁（一次性）
 |---|---|
 | `aidp init` | 初始化项目（探测、门禁、docs 脚手架） |
 | `aidp analyze [--engine sdk\|agent] [--merge]` | 解析生成 kb |
-| `aidp writeback [--since <ref>] [--merge]` | 变更回写 |
+| `aidp writeback [--since <ref>] [--merge] [--advance-to <ref>] [--json]` | 变更回写：--json 出三档清单（引用命中/启发式目录/候选新知识）+ 提交归因，定时收拢轮消费面；--merge --advance-to 分组序贯收拢（基线只推进到本轮实际覆盖的 ref，漏项留在下一轮） |
 | `aidp archive [--worklist\|--verify]` | 缺陷文档归档巡检：扫描完成未销档/漂移，生成工作单或验收 |
 | `aidp workspace [--path <dir>]` | 多仓库工作区：识别独立仓库并生成工作区路由 AGENTS.md |
-| `aidp check` | 保鲜门禁（hook / CI 调用） |
+| `aidp check` | 保鲜门禁（hook / CI 调用）；输出漂移的提交归因（"来自哪个主题"自答）+ 回溯漏判警告 |
+| `aidp refresh --force` | 治理文件同步；逐仓基线有未回写漂移时默认拒绝，--force 越过并留痕 changelog |
 | `aidp scan <dir>` | 多项目巡检 |
 | `aidp doctor` | 环境自检 |
 | `pnpm workbench` | 启动管理台（server :8791 + web :5174） |
@@ -55,7 +56,7 @@ packages/core     核心库：探测 probe / 解析编排 analyze / kb 生成 kb
 packages/cli      aidp 命令行
 packages/server   管理台 API（Hono）
 packages/web      管理台 UI（React + antd）
-skills            AI 会话 skills：kb-onboard（接入）、kb-writeback（回写协议）、kb-archive（归档销档）
+skills            AI 会话 skills：kb-onboard（接入）、kb-writeback（回写协议）、kb-writeback-scheduled（定时收拢轮）、kb-archive（归档销档）
 scripts           install-global.sh（全局命令安装）
 examples          异构测试夹具（Go 纯后端、Vue+FastAPI 前后端）
 docs              design.md（设计）、team-rollout.md（团队推广）

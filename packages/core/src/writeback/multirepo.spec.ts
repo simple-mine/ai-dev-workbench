@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -10,7 +10,7 @@ import type { FactsBundle } from '../model/facts.js'
 import { CHECK_MJS } from '../scaffold/check-script.js'
 import { collectRepoHeads } from '../workspace/index.js'
 import { checkKbFreshness } from './check.js'
-import { planWriteback } from './index.js'
+import { planWriteback, REPOS_BASELINE, resolveAdvanceTargets } from './index.js'
 
 const exec = promisify(execFile)
 
@@ -121,6 +121,14 @@ describe('多仓库工作区（根级 kb 统管）保鲜门禁 + 回写规划', 
     expect(plan.affectedEntryIds).toContain('wiring-wiring-sms')
     expect(plan.affectedPaths).toContain('kb/be/tech/apis/sms/README.md')
 
+    // 三档分层 + 提交归因（多仓：文件带 <子目录>/ 前缀，仅含已提交组）
+    expect(plan.tiers.referenced.map((c) => c.path)).toContain('server/src/client/SmsClient.java')
+    expect(plan.tiers.other.map((c) => c.path)).toContain('web/NOTES.md')
+    expect(plan.commits.length).toBeGreaterThan(0)
+    expect(plan.commits.every((g) => g.hash !== '')).toBe(true)
+    expect(plan.commits.some((g) => g.files.includes('server/src/client/SmsClient.java'))).toBe(true)
+    expect(plan.commits.some((g) => g.files.includes('web/NOTES.md'))).toBe(true)
+
     // 回写重盖基线 → fresh
     generateKb(ws, 'dtjk', bundle(), null, { repoHeads: await collectRepoHeads(ws) })
     expect((await checkKbFreshness(ws)).status).toBe('fresh')
@@ -147,5 +155,64 @@ describe('多仓库工作区（根级 kb 统管）保鲜门禁 + 回写规划', 
     generateKb(ws, 'dtjk', bundle(), null, { repoHeads: await collectRepoHeads(ws) })
     r = spawnSync('node', [checkMjs, '--quiet'], { cwd: ws, encoding: 'utf8' })
     expect(r.status).toBe(0)
+  })
+
+  it('漂移归因：repos[].commits 按提交聚合且文件带 <子目录>/ 前缀，跨仓摊平进顶层 commits', async () => {
+    writeFileSync(path.join(serverDir, 'src/client/SmsClient.java'), 'class SmsClient { /* drift 1 */ }\n')
+    await git(serverDir, 'add', '-A')
+    await git(serverDir, 'commit', '-m', 'feat: 归因主题一')
+    writeFileSync(path.join(serverDir, 'src/client/SmsClient.java'), 'class SmsClient { /* drift 2 */ }\n')
+    await git(serverDir, 'add', '-A')
+    await git(serverDir, 'commit', '-m', 'fix: 归因主题二')
+    writeFileSync(path.join(serverDir, 'src/client/SmsClient.java'), 'class SmsClient { /* drift wt */ }\n')
+
+    const r = await checkKbFreshness(ws)
+    expect(r.status).toBe('stale')
+    const server = r.repos?.find((x) => x.dir === 'server')
+    const commits = server?.commits ?? []
+    expect(commits[0]?.hash).toBe('')
+    expect(commits[0]?.files).toEqual(['server/src/client/SmsClient.java'])
+    expect(commits.map((g) => g.subject)).toEqual(expect.arrayContaining(['feat: 归因主题一', 'fix: 归因主题二']))
+    for (const g of commits) for (const f of g.files) expect(f.startsWith('server/')).toBe(true)
+    // 顶层摊平与该仓分组一致（本工作区只有 server 有漂移）
+    expect((r.commits ?? []).map((g) => g.hash)).toEqual(commits.map((g) => g.hash))
+    expect((r.commits ?? []).length).toBeGreaterThan(0)
+
+    // 清场：同步 kb 文档 + 重盖基线 → fresh
+    await git(serverDir, 'add', '-A')
+    await git(serverDir, 'commit', '-m', 'drift wt committed')
+    appendFileSync(path.join(ws, 'kb/be/tech/apis/sms/README.md'), '\n<!-- 归因用例同步 -->\n')
+    await git(ws, 'add', 'kb/be/tech/apis/sms/README.md')
+    await git(ws, 'commit', '-m', 'kb sync for attribution')
+    generateKb(ws, 'dtjk', bundle(), null, { repoHeads: await collectRepoHeads(ws) })
+    expect((await checkKbFreshness(ws)).status).toBe('fresh')
+  })
+
+  it('resolveAdvanceTargets：分组收拢目标须落在 (基线, HEAD] 内；未指定的仓维持原基线', async () => {
+    // 状态承接上一用例：基线已重盖到当前 HEAD
+    const stamped = loadManifest(ws)
+    const baseSha = stamped.repos.server?.head ?? ''
+    writeFileSync(path.join(serverDir, 'src/client/SmsClient.java'), 'class SmsClient { /* adv 1 */ }\n')
+    await git(serverDir, 'add', '-A')
+    await git(serverDir, 'commit', '-m', 'adv commit 1')
+    writeFileSync(path.join(serverDir, 'src/client/SmsClient.java'), 'class SmsClient { /* adv 2 */ }\n')
+    await git(serverDir, 'add', '-A')
+    await git(serverDir, 'commit', '-m', 'adv commit 2')
+    const headSha = (await exec('git', ['rev-parse', 'HEAD'], { cwd: serverDir })).stdout.trim()
+    const prevSha = (await exec('git', ['rev-parse', 'HEAD^'], { cwd: serverDir })).stdout.trim()
+
+    // server 只推进到第一个提交（HEAD^），web 未指定 → 维持原基线：adv commit 2 的漂移留在下一轮
+    const ok = await resolveAdvanceTargets(ws, stamped, REPOS_BASELINE, headSha, `server=${prevSha}`)
+    expect(ok.repoHeads).toEqual({ server: prevSha })
+
+    // 目标=基线本身（未越过）→ 拒绝；目标无法解析 → 拒绝
+    await expect(resolveAdvanceTargets(ws, stamped, REPOS_BASELINE, headSha, `server=${baseSha}`)).rejects.toThrow('未越过')
+    await expect(resolveAdvanceTargets(ws, stamped, REPOS_BASELINE, headSha, 'server=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef')).rejects.toThrow('无法解析')
+    // 未匹配任何子仓 → 拒绝
+    await expect(resolveAdvanceTargets(ws, stamped, REPOS_BASELINE, headSha, 'nosuchrepo=main')).rejects.toThrow('未匹配到任何子仓')
+
+    // 清场：重盖基线 → fresh（后续无残留漂移）
+    generateKb(ws, 'dtjk', bundle(), null, { repoHeads: await collectRepoHeads(ws) })
+    expect((await checkKbFreshness(ws)).status).toBe('fresh')
   })
 })

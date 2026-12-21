@@ -42,6 +42,26 @@ const STATUS_TAG: Record<string, { color: string; text: string }> = {
   error: { color: 'red', text: '异常' },
 }
 
+/** 保鲜面板文案：提交归因分组 + 多仓逐仓明细（与 aidp check 输出同款展示） */
+function freshnessAlertText(check: ProjectDetail['check']): { message: string; description: string } {
+  if (check.status !== 'stale') return { message: 'kb 与源码同步', description: '' }
+  const commits = check.commits ?? []
+  const commitCount = commits.filter((g) => g.hash !== '').length
+  const groups = commits
+    .slice(0, 5)
+    .map((g) => `${g.hash === '' ? '（未提交）' : g.hash.slice(0, 8)} ${g.date.slice(0, 10)} ${g.subject}（${g.files.length} 文件）`)
+  const files =
+    check.repos && check.repos.length > 0
+      ? check.repos
+          .filter((r) => r.stale)
+          .flatMap((r) => [`[${r.dir}] 基线 ${r.head.slice(0, 8)} 以来：`, ...r.relevant.slice(0, 10).map((c) => `  ${c.status} ${c.path}`)])
+      : check.relevant.slice(0, 10).map((c) => `${c.status} ${c.path}`)
+  return {
+    message: `kb 待回写（漂移来自 ${commitCount} 个提交，${check.relevant.length} 个知识相关变更未同步）`,
+    description: [...groups, ...(groups.length > 0 ? [''] : []), ...files].join('\n').trim(),
+  }
+}
+
 export default function App() {
   const { message, modal } = AntApp.useApp()
   const [roots, setRoots] = useState<string[]>([])
@@ -365,11 +385,19 @@ export default function App() {
                         <Alert
                           type="error"
                           showIcon
-                          message={`kb 待回写（锚点 ${detail.check.anchor.slice(0, 8)} 起 ${detail.check.relevant.length} 个知识相关变更未同步）`}
-                          description={detail.check.relevant.slice(0, 10).map((c) => `${c.status} ${c.path}`).join('\n')}
+                          message={freshnessAlertText(detail.check).message}
+                          description={freshnessAlertText(detail.check).description}
                         />
                       )}
                       {detail.check.status === 'fresh' && <Alert type="success" showIcon message="kb 与源码同步" />}
+                      {!!detail.check.retroHits?.length && (
+                        <Alert
+                          type="warning"
+                          showIcon
+                          message={`漏判 ${detail.check.retroHits.length} 条：曾判"无需沉淀"的文件现被 kb 引用，建议补核知识覆盖`}
+                          description={detail.check.retroHits.slice(0, 10).map((h) => `${h.path}（豁免于 ${h.date.slice(0, 10)}）`).join('\n')}
+                        />
+                      )}
                       {detail.archive &&
                         detail.archive.total > 0 &&
                         detail.archive.ready + detail.archive.needsAnalysis + detail.archive.drift > 0 && (

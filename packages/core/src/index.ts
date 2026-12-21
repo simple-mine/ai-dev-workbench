@@ -38,10 +38,11 @@ export {
   gitIsNewer,
   gitLastTouch,
   gitLsFiles,
+  gitResolveRef,
   gitSummary,
   gitUncommittedCount,
 } from './probe/vcs.js'
-export type { ChangeStatus, ChangedFile, GitSummary } from './probe/vcs.js'
+export type { ChangeStatus, ChangedFile, GitSummary, TouchGroup } from './probe/vcs.js'
 
 export { planUnitsForFiles, planUnitsWithFiles } from './analyze/units.js'
 export type { AnalysisUnit, UnitKind } from './analyze/units.js'
@@ -98,8 +99,10 @@ export type { AgentsRenderOptions, KbKind } from './kbgen/render.js'
 
 export { checkKbFreshness, isKbArtifact, KB_SIDE_PATHS } from './writeback/check.js'
 export type { CheckResult, CheckStatus, RepoCheck } from './writeback/check.js'
-export { deletedSourceFiles, planWriteback, REPOS_BASELINE } from './writeback/index.js'
-export type { WritebackPlan } from './writeback/index.js'
+export { deletedSourceFiles, planWriteback, REPOS_BASELINE, resolveAdvanceTargets } from './writeback/index.js'
+export type { AdvanceResolution, WritebackPlan, PlanTiers } from './writeback/index.js'
+export { detectRetroHits, EXEMPTIONS_REL, loadExemptions, recordExemptions } from './writeback/exemptions.js'
+export type { ExemptionItem, Exemptions } from './writeback/exemptions.js'
 
 export { scanArchive, renderArchiveWorklist, buildArchivePrompt, verifyArchive } from './archive/index.js'
 export type {

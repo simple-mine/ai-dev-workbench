@@ -27,6 +27,9 @@ import {
   planUnitsForFiles,
   planUnitsWithFiles,
   planWriteback,
+  resolveAdvanceTargets,
+  recordExemptions,
+  EXEMPTIONS_REL,
   probeProject,
   renderWorklist,
   runSdkUnit,
@@ -53,6 +56,7 @@ import {
   type UnitOutput,
   type ArchiveCandidate,
   type ArchiveIssue,
+  type TouchGroup,
 } from '@aidp/core'
 import { loadEnv, platformRoot } from './env.js'
 
@@ -136,6 +140,44 @@ async function defaultWritebackSince(rootPath: string): Promise<string> {
 /** 回写区间起点展示/标题：多仓哨兵 → 「逐仓基线」；ref → 截断 */
 function sinceLabel(since: string): string {
   return since === REPOS_BASELINE ? '逐仓基线' : since.slice(0, 12)
+}
+
+/** 漂移提交归因组打印（check/refresh 护栏/回写计划共用；cap 5 组） */
+function printDriftGroups(groups: TouchGroup[] | undefined, indent: string, out: (line: string) => void = console.error): void {
+  if (!groups || groups.length === 0) return
+  for (const g of groups.slice(0, 5)) {
+    const id = g.hash === '' ? '（未提交）' : g.hash.slice(0, 8)
+    const date = g.date !== '' ? ` ${g.date.slice(0, 10)}` : ''
+    out(`${indent}${id}${date} ${g.subject}（${g.files.length} 文件）`)
+  }
+  if (groups.length > 5) out(`${indent}… 共 ${groups.length} 组`)
+}
+
+/**
+ * 事实包缓存损坏守卫（refresh/writeback 清扫 kb 的共同前置）：
+ * loadBundle 对解析失败的缓存静默回退空包，后续 generateKb 会把已登记 kb 当孤儿整本清扫——必须提前拦下。
+ * 缺失文件由各命令自己的 die 守卫处理，这里只查"存在但坏"。
+ */
+function requireBundleCache(rootPath: string): void {
+  const file = path.join(rootPath, '.aidp', 'bundle.json')
+  if (!existsSync(file)) return
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    die(`事实包缓存损坏（.aidp/bundle.json 无法解析）——重跑 aidp analyze 重建；直接继续会把已登记 kb 当孤儿清扫`)
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    die(`事实包缓存损坏（.aidp/bundle.json 不是事实包对象）——重跑 aidp analyze 重建；直接继续会把已登记 kb 当孤儿清扫`)
+  }
+}
+
+/** 最新漂移组摘要（推荐载体：把"漂移来自哪个主题"接进行动建议） */
+function newestDriftLabel(groups: TouchGroup[] | undefined): string {
+  const g = groups?.[0]
+  if (!g) return ''
+  const id = g.hash === '' ? '未提交' : g.hash.slice(0, 8)
+  return `（最新：${id} ${g.subject}）`
 }
 
 /* -------------------------------- analyze ------------------------------- */
@@ -347,6 +389,8 @@ interface WritebackOpts {
   dryRun?: boolean
   force?: boolean
   merge?: boolean
+  json?: boolean
+  advanceTo?: string
 }
 
 program
@@ -358,6 +402,8 @@ program
   .option('--dry-run', '只打印回写计划')
   .option('--force', '覆盖人工写的 kb 文件')
   .option('--merge', 'agent 产出齐后合并并回写')
+  .option('--json', '以 JSON 输出回写计划（三档清单 + 提交归因；agent 定时任务消费面）')
+  .option('--advance-to <ref>', 'merge 基线推进目标（缺省=各仓当前 HEAD）：多仓用 <repo>=<ref> 逗号分隔；推进到本轮清单实际覆盖的 ref，未覆盖漂移留在下一轮')
   .action(async (opts: WritebackOpts) => {
     loadEnv()
     const rootPath = resolveProjectRoot(opts.path)
@@ -369,6 +415,7 @@ program
     if (opts.merge) {
       const since = opts.since ?? (await defaultWritebackSince(rootPath))
       if (!since) die('缺少 --since（manifest 里也没有基线）')
+      requireBundleCache(rootPath)
       const plan = await planWriteback(project, rootPath, { since })
       const units = planUnitsForFiles(probe, plan.changed)
       const loaded = loadUnitOutputs(rootPath, units.map((u) => u.id))
@@ -377,28 +424,49 @@ program
       const deleted = deletedSourceFiles(loadBundle(rootPath, project), plan.deleted.map((d) => d.path))
       let bundle = loadBundle(rootPath, project)
       for (const l of loaded) if (l.output) bundle = mergeUnitOutput(bundle, l.output, deleted)
+      let advance: Awaited<ReturnType<typeof resolveAdvanceTargets>> = {}
+      if (opts.advanceTo) {
+        try {
+          advance = await resolveAdvanceTargets(rootPath, manifest, since, plan.head, opts.advanceTo)
+        } catch (e) {
+          die(e instanceof Error ? e.message : String(e))
+        }
+      }
       mergeAndGenerate(rootPath, project, probe, bundle, loaded, {
         force: opts.force,
         engine: 'agent',
         onlyEntryIds: only,
         includeAgents: false,
         changelogTitle: `writeback · ${sinceLabel(since)}..${sinceLabel(plan.head)}`,
-        head: plan.head,
-        repoHeads: await collectRepoHeads(rootPath),
+        head: advance.head ?? plan.head,
+        repoHeads: advance.repoHeads ?? (await collectRepoHeads(rootPath)),
         unitTotal: units.length,
       })
-      console.log(`✓ 回写完成；${plan.since === REPOS_BASELINE ? '逐仓基线已推进（manifest.repos）' : `知识锚点推进到 ${plan.head.slice(0, 12)}`}`)
+      console.log(`✓ 回写完成；${plan.since === REPOS_BASELINE ? '逐仓基线已推进（manifest.repos）' : `知识锚点推进到 ${(advance.head ?? plan.head).slice(0, 12)}`}${opts.advanceTo ? '（--advance-to：未覆盖漂移留在下一轮清单）' : ''}`)
+      // 回溯检测登记：本轮未沉淀的三档变更记入豁免清册；上一轮豁免若现被 kb 引用 → 报漏判并出清
+      const { recorded, hits } = await recordExemptions(rootPath, [...plan.tiers.heuristic, ...plan.tiers.other].map((c) => c.path), advance.head ?? plan.head)
+      if (recorded > 0) console.log(`  豁免登记：${recorded} 个未沉淀变更记入 ${EXEMPTIONS_REL}（回溯检测用）`)
+      if (hits.length > 0) {
+        console.log(`! 漏判 ${hits.length} 条（曾判无需沉淀的豁免文件现被 kb 引用，建议补核知识覆盖）：`)
+        for (const h of hits.slice(0, 10)) console.log(`    ${h.path}（豁免于 ${h.date.slice(0, 10)}）`)
+      }
       return
     }
 
     const since = opts.since ?? (await defaultWritebackSince(rootPath))
     if (!since) die('缺少 --since（manifest 无基线；先 analyze 或显式传 --since <ref>）')
     const plan = await planWriteback(project, rootPath, { since })
+    if (opts.json) {
+      console.log(JSON.stringify(plan, null, 2))
+      return
+    }
     if (plan.changed.length === 0) {
       console.log('✓ 区间内没有代码变更，无需回写')
       return
     }
     console.log(`区间 ${sinceLabel(since)}..${sinceLabel(plan.head)}：新增 ${plan.added.length} · 修改 ${plan.modified.length} · 删除 ${plan.deleted.length}`)
+    printDriftGroups(plan.commits, '  ', console.log)
+    console.log(`  三档清单：引用命中 ${plan.tiers.referenced.length}（必核） · 启发式目录 ${plan.tiers.heuristic.length}（必扫） · 其余 ${plan.tiers.other.length}（候选新知识，至少过一眼）`)
     for (const p of plan.affectedPaths) console.log(`  受影响：${p}`)
     for (const f of plan.unmappedFiles) console.log(`  未登记（候选新知识）：${f}`)
     if (plan.uncommitted > 0) console.log(`! 工作区还有 ${plan.uncommitted} 个未提交变更（回写只看已提交区间）`)
@@ -410,6 +478,7 @@ program
 
     if (engine === 'sdk') {
       if (!sdkCfg) die('未配置 AI（.env），或改用 --engine agent')
+      requireBundleCache(rootPath)
       const call = createDefaultCaller(sdkCfg)
       const outputs: { unitId: string; output: UnitOutput | null; error?: string }[] = []
       for (const unit of units) {
@@ -428,17 +497,32 @@ program
       const deleted = deletedSourceFiles(loadBundle(rootPath, project), plan.deleted.map((d) => d.path))
       let bundle = loadBundle(rootPath, project)
       for (const o of outputs) if (o.output) bundle = mergeUnitOutput(bundle, o.output, deleted)
+      let advance: Awaited<ReturnType<typeof resolveAdvanceTargets>> = {}
+      if (opts.advanceTo) {
+        try {
+          advance = await resolveAdvanceTargets(rootPath, manifest, since, plan.head, opts.advanceTo)
+        } catch (e) {
+          die(e instanceof Error ? e.message : String(e))
+        }
+      }
       mergeAndGenerate(rootPath, project, probe, bundle, outputs, {
         force: opts.force,
         engine: 'sdk',
         onlyEntryIds: only,
         includeAgents: false,
         changelogTitle: `writeback · ${sinceLabel(since)}..${sinceLabel(plan.head)}`,
-        head: plan.head,
-        repoHeads: await collectRepoHeads(rootPath),
+        head: advance.head ?? plan.head,
+        repoHeads: advance.repoHeads ?? (await collectRepoHeads(rootPath)),
         unitTotal: units.length,
       })
-      console.log(`✓ 回写完成；${plan.since === REPOS_BASELINE ? '逐仓基线已推进（manifest.repos）' : `知识锚点推进到 ${plan.head.slice(0, 12)}`}`)
+      console.log(`✓ 回写完成；${plan.since === REPOS_BASELINE ? '逐仓基线已推进（manifest.repos）' : `知识锚点推进到 ${(advance.head ?? plan.head).slice(0, 12)}`}${opts.advanceTo ? '（--advance-to：未覆盖漂移留在下一轮清单）' : ''}`)
+      // 回溯检测登记（同 agent merge 分支）
+      const { recorded, hits } = await recordExemptions(rootPath, [...plan.tiers.heuristic, ...plan.tiers.other].map((c) => c.path), advance.head ?? plan.head)
+      if (recorded > 0) console.log(`  豁免登记：${recorded} 个未沉淀变更记入 ${EXEMPTIONS_REL}（回溯检测用）`)
+      if (hits.length > 0) {
+        console.log(`! 漏判 ${hits.length} 条（曾判无需沉淀的豁免文件现被 kb 引用，建议补核知识覆盖）：`)
+        for (const h of hits.slice(0, 10)) console.log(`    ${h.path}（豁免于 ${h.date.slice(0, 10)}）`)
+      }
       return
     }
 
@@ -499,6 +583,8 @@ interface RefreshOpts {
   dryRun?: boolean
   /** 全量重渲染所有条目（默认只刷索引页/AGENTS）——模板升级引起条目路径变化时用（如 biz/tech 分区迁移） */
   full?: boolean
+  /** 越过未回写漂移强制重盖逐仓基线（changelog 留痕） */
+  force?: boolean
 }
 
 program
@@ -507,6 +593,7 @@ program
   .option('--path <dir>', '项目根（默认 cwd 向上找 .aidp/kb 标记）')
   .option('--dry-run', '只打印将变化的文件，不写盘')
   .option('--full', '全量重渲染所有条目（默认只刷索引页/AGENTS）——模板升级引起条目路径变化时用（如 biz/tech 分区迁移）')
+  .option('--force', '越过未回写漂移强制重盖逐仓基线（漂移未收拢时 refresh 默认拒绝，防静默洗白）')
   .action(async (opts: RefreshOpts) => {
     const rootPath = resolveProjectRoot(opts.path)
     const manifest = loadManifest(rootPath)
@@ -514,8 +601,26 @@ program
     if (!probe) die('无探测缓存；请先 aidp analyze')
     // 守卫：bundle 缓存缺失时 loadBundle 静默回退空 bundle，重渲染会把已登记 kb 当孤儿清扫，必须拦下
     if (!existsSync(path.join(rootPath, '.aidp', 'bundle.json'))) die('无事实包缓存（.aidp/bundle.json）；请先 aidp analyze')
+    requireBundleCache(rootPath)
     if (manifest.entries.length === 0) die('kb 台账为空；请先 aidp analyze')
     const project = manifest.project || projectNameOf(rootPath)
+
+    // 多仓库护栏：refresh 顺手把逐仓基线重盖到当前 HEAD（repoHeads），漂移未回写时等于静默洗白——默认拒绝，--force 越过并留痕 changelog。
+    // 仅多仓场景（单仓 refresh 不推进 manifest.head，git 模式锚点从 git 历史推导，均无洗白路径）
+    const liveRepos = Object.keys(manifest.repos).filter((d) => existsSync(path.join(rootPath, d)))
+    let forcedDrift = 0
+    if (liveRepos.length > 0) {
+      const freshness = await checkKbFreshness(rootPath)
+      if (freshness.status === 'stale') {
+        const commits = freshness.commits ?? []
+        if (!opts.force) {
+          console.error(`✗ ${project}：${freshness.relevant.length} 个知识相关变更未回写${commits.some((g) => g.hash !== '') ? `（来自 ${commits.filter((g) => g.hash !== '').length} 个提交）` : ''}，refresh 重盖逐仓基线会将其静默洗白：`)
+          printDriftGroups(commits, '    ')
+          die('先跑 aidp writeback 收拢漂移；确认 kb 已反映全部变更时用 refresh --force 重盖')
+        }
+        forcedDrift = freshness.relevant.length
+      }
+    }
 
     const scaffold = ensureScaffold(rootPath, { dryRun: opts.dryRun })
     console.log(`  脚手架：MEMORY.md ${scaffold.memory === 'created' ? '已创建' : '已存在'} · 门禁 ${scaffold.hook}/${scaffold.checkScript} · 记忆闸 ${scaffold.guard}${opts.dryRun ? '（dry-run，未落盘）' : ''}`)
@@ -539,11 +644,13 @@ program
           ...(Object.keys(report.manifest.repos).length > 0
             ? [`逐仓基线重盖：${Object.entries(report.manifest.repos).map(([d, b]) => `${d}@${b.head.slice(0, 8)}`).join(' ')}`]
             : []),
+          ...(forcedDrift > 0 ? [`--force 越过 ${forcedDrift} 个未回写文件重盖逐仓基线（漂移从此查无可查，属人工确认行为）`] : []),
         ],
       })
       if (Object.keys(report.manifest.repos).length > 0) {
         console.log(`  逐仓基线：${Object.entries(report.manifest.repos).map(([d, b]) => `${d}@${b.head.slice(0, 8)}`).join(' · ')}`)
       }
+      if (forcedDrift > 0) console.log(`  ! --force：越过 ${forcedDrift} 个未回写漂移重盖基线（已记入 kb/.changelog.md）`)
       const parentAgents = path.join(rootPath, '..', 'AGENTS.md')
       if (existsSync(parentAgents) && readFileSync(parentAgents, 'utf8').includes(WORKSPACE_AGENTS_MARK)) {
         console.log(`  工作区路由不含在本次同步：另跑 pnpm --dir "${platformRoot()}" aidp workspace --path "${path.dirname(rootPath)}"`)
@@ -568,6 +675,11 @@ program
     const rootPath = resolveProjectRoot(opts.path)
     const result = await checkKbFreshness(rootPath)
     const label = result.project
+    // 回溯漏判警告：与保鲜状态无关的独立提示（漏判不影响门禁退出码）
+    if (!opts.quiet && result.retroHits && result.retroHits.length > 0) {
+      console.log(`! 漏判 ${result.retroHits.length} 条（曾判"无需沉淀"的豁免文件现被 kb 引用，建议补核知识覆盖）：`)
+      for (const h of result.retroHits.slice(0, 10)) console.log(`    ${h.path}（豁免于 ${h.date.slice(0, 10)}）`)
+    }
     if (result.status === 'fresh') {
       if (!opts.quiet) {
         const ignored = result.irrelevantCount > 0 ? `（${result.irrelevantCount} 个知识无关变更已豁免）` : ''
@@ -587,23 +699,28 @@ program
       return
     }
     if (result.status === 'stale') {
-      if (opts.quiet) console.error(`[aidp] kb 已过期：${result.relevant.length} 个知识相关文件变更未回写`)
+      const commits = result.commits ?? []
+      const commitCount = commits.filter((g) => g.hash !== '').length
+      const fromLabel = commitCount > 0 ? `（来自 ${commitCount} 个提交）` : ''
+      if (opts.quiet) console.error(`[aidp] kb 已过期：${result.relevant.length} 个知识相关文件变更未回写${fromLabel}`)
       else if (result.repos && result.repos.length > 0) {
-        console.error(`✗ ${label}：kb 已过期（多仓库工作区，逐仓基线判定）`)
+        console.error(`✗ ${label}：kb 已过期（多仓库工作区，逐仓基线判定${fromLabel}）`)
         for (const repo of result.repos) {
           if (!repo.stale) continue
           console.error(`    [${repo.dir}] 基线 ${repo.head.slice(0, 8)} 以来：`)
+          printDriftGroups(repo.commits, '      ')
           for (const c of repo.relevant.slice(0, 20)) console.error(`      ${c.status} ${c.path}`)
           if (repo.relevant.length > 20) console.error(`      … 共 ${repo.relevant.length} 个`)
         }
         if (result.irrelevantCount > 0) console.error(`  （另有 ${result.irrelevantCount} 个知识无关变更已豁免）`)
-        console.error(`  回写：aidp writeback --path "${rootPath}"（推进逐仓基线）；本次确属无需沉淀可用 AIDP_CHECK=warn 放行`)
+        console.error(`  建议${newestDriftLabel(commits)}：会话内顺手回写 → aidp writeback --path "${rootPath}"（推进逐仓基线）；本次确属无需沉淀可用 AIDP_CHECK=warn 放行`)
       } else {
-        console.error(`✗ ${label}：kb 已过期（自知识锚点 ${result.anchor.slice(0, 12)} 起有知识相关变更，kb 侧无同步）`)
+        console.error(`✗ ${label}：kb 已过期（自知识锚点 ${result.anchor.slice(0, 12)} 起有知识相关变更${commitCount > 0 ? `，漂移来自 ${commitCount} 个提交` : ''}）`)
+        printDriftGroups(commits, '    ')
         for (const c of result.relevant.slice(0, 20)) console.error(`    ${c.status} ${c.path}`)
         if (result.relevant.length > 20) console.error(`    … 共 ${result.relevant.length} 个`)
         if (result.irrelevantCount > 0) console.error(`  （另有 ${result.irrelevantCount} 个知识无关变更已豁免）`)
-        console.error(`  回写：aidp writeback --path "${rootPath}"；本次确属无需沉淀可用 AIDP_CHECK=warn 放行`)
+        console.error(`  建议${newestDriftLabel(commits)}：会话内顺手回写 → aidp writeback --path "${rootPath}"；本次确属无需沉淀可用 AIDP_CHECK=warn 放行`)
       }
       process.exit(1)
     }
