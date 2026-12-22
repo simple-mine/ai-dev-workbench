@@ -51,6 +51,10 @@ import {
   renderArchiveWorklist,
   buildArchivePrompt,
   verifyArchive,
+  loadSageWikiConfig,
+  syncKbToSageWiki,
+  type SageWikiConfig,
+  type SageWikiSyncReport,
   type FactsBundle,
   type ProbeReport,
   type UnitOutput,
@@ -192,7 +196,37 @@ interface AnalyzeOpts {
   maxEvidence?: string
 }
 
-function mergeAndGenerate(
+function sageWikiConfigFromOptions(opts: { url?: string; token?: string } = {}): SageWikiConfig | null {
+  const envCfg = loadSageWikiConfig()
+  const url = (opts.url ?? envCfg?.url ?? '').trim().replace(/\/+$/, '')
+  if (!url) return null
+  return { url, token: (opts.token ?? envCfg?.token ?? '').trim() }
+}
+
+function printSageWikiSync(report: SageWikiSyncReport): void {
+  if (report.total === 0) return
+  if (report.synced === 0 && report.failed === 0) {
+    console.log(`  sage-wiki 同步：无变更（${report.total} 篇均未变化）`)
+    return
+  }
+  const prefix = report.dryRun ? '  sage-wiki 同步（dry-run）：' : '  sage-wiki 同步：'
+  console.log(`${prefix}${report.synced}/${report.total} 篇${report.failed > 0 ? ` · 失败 ${report.failed}` : ''}`)
+  for (const item of report.items) {
+    if (!item.ok) console.log(`    ! ${item.concept}: ${item.error ?? '同步失败'}`)
+  }
+}
+
+/** 配置了 sage-wiki（SAGE_WIKI_URL，可选 SAGE_WIKI_TOKEN）时，kb 写盘后自动同步；未配置静默跳过 */
+async function syncSageWikiAfterWrite(rootPath: string): Promise<SageWikiSyncReport | null> {
+  loadEnv()
+  const cfg = loadSageWikiConfig()
+  if (!cfg) return null
+  const report = await syncKbToSageWiki(rootPath, cfg)
+  printSageWikiSync(report)
+  return report
+}
+
+async function mergeAndGenerate(
   rootPath: string,
   project: string,
   probe: ProbeReport,
@@ -210,7 +244,7 @@ function mergeAndGenerate(
     repoHeads?: Record<string, string>
     unitTotal: number
   },
-): void {
+): Promise<void> {
   let bundle = baseBundle
   for (const o of outputs) {
     if (!o.output) continue
@@ -263,6 +297,7 @@ function mergeAndGenerate(
         `kb 写入 ${report.written.length} 篇，保护 ${report.protected.length} 篇${report.removed.length > 0 ? `，回收 ${report.removed.length} 篇` : ''}`,
       ].filter((l) => l !== ''),
     })
+    await syncSageWikiAfterWrite(rootPath)
   }
 }
 
@@ -303,7 +338,7 @@ program
       const loaded = loadUnitOutputs(rootPath, units.map((u) => u.id))
       if (loaded.length === 0) die('没有任何单元产出；请先按工作单把单元 JSON 写入 .aidp/units/ 后再 --merge')
       console.log(`合并单元产出：${loaded.length}/${units.length}`)
-      mergeAndGenerate(rootPath, project, probe, loadBundle(rootPath, project), loaded, {
+      await mergeAndGenerate(rootPath, project, probe, loadBundle(rootPath, project), loaded, {
         engine: 'agent',
         changelogTitle: `analyze · ${project}（agent 引擎合并）`,
         head: probe.git.head,
@@ -341,7 +376,7 @@ program
           console.log(`✗ ${result.error}`)
         }
       }
-      mergeAndGenerate(rootPath, project, probe, loadBundle(rootPath, project), outputs, {
+      await mergeAndGenerate(rootPath, project, probe, loadBundle(rootPath, project), outputs, {
         dryRun: opts.dryRun,
         force: opts.force,
         engine: 'sdk',
@@ -432,7 +467,7 @@ program
           die(e instanceof Error ? e.message : String(e))
         }
       }
-      mergeAndGenerate(rootPath, project, probe, bundle, loaded, {
+      await mergeAndGenerate(rootPath, project, probe, bundle, loaded, {
         force: opts.force,
         engine: 'agent',
         onlyEntryIds: only,
@@ -505,7 +540,7 @@ program
           die(e instanceof Error ? e.message : String(e))
         }
       }
-      mergeAndGenerate(rootPath, project, probe, bundle, outputs, {
+      await mergeAndGenerate(rootPath, project, probe, bundle, outputs, {
         force: opts.force,
         engine: 'sdk',
         onlyEntryIds: only,
@@ -655,8 +690,63 @@ program
       if (existsSync(parentAgents) && readFileSync(parentAgents, 'utf8').includes(WORKSPACE_AGENTS_MARK)) {
         console.log(`  工作区路由不含在本次同步：另跑 pnpm --dir "${platformRoot()}" aidp workspace --path "${path.dirname(rootPath)}"`)
       }
+      await syncSageWikiAfterWrite(rootPath)
       console.log(`✓ 完成。存量宿主记忆收割：aidp harvest --from <宿主记忆目录> --path "${rootPath}"`)
     }
+  })
+
+/* ------------------------------- wiki-sync ------------------------------ */
+
+interface WikiSyncOpts {
+  path?: string
+  url?: string
+  token?: string
+  dryRun?: boolean
+  force?: boolean
+  json?: boolean
+}
+
+program
+  .command('wiki-sync')
+  .description('同步 kb 到 sage-wiki 知识库（LLM Wiki 模式）：逐篇 upsert 为 sage-wiki 文章（内容 sha1 未变自动跳过）')
+  .option('--path <dir>', '项目根（默认 cwd 向上找 .aidp/kb 标记）')
+  .option('--url <url>', 'sage-wiki 地址（默认环境变量 SAGE_WIKI_URL）')
+  .option('--token <token>', 'sage-wiki Bearer token（默认环境变量 SAGE_WIKI_TOKEN）')
+  .option('--dry-run', '只列出将同步的文章，不发请求')
+  .option('--force', '忽略本地增量缓存，强制全量 PUT')
+  .option('--json', 'JSON 输出同步结果')
+  .action(async (opts: WikiSyncOpts) => {
+    loadEnv()
+    const rootPath = resolveProjectRoot(opts.path)
+    const cfg = sageWikiConfigFromOptions(opts)
+    if (!cfg) die('未配置 sage-wiki：设置环境变量 SAGE_WIKI_URL（可选 SAGE_WIKI_TOKEN），或传 --url/--token')
+    const report = await syncKbToSageWiki(rootPath, cfg, { dryRun: opts.dryRun, force: opts.force })
+    if (opts.json) {
+      console.log(JSON.stringify(report, null, 2))
+      if (report.failed > 0) process.exitCode = 1
+      return
+    }
+    if (report.total === 0) {
+      console.log('未发现可同步的 kb 文档（先跑 aidp analyze --merge）')
+      return
+    }
+    if (report.dryRun) {
+      const planned = report.items.filter((i) => i.ok && !i.skipped)
+      if (planned.length === 0) {
+        console.log(`(dry-run) 无可同步变更（${report.total} 篇均未变化）`)
+        return
+      }
+      console.log(`(dry-run) 将同步 ${planned.length}/${report.total} 篇到 ${cfg.url}：`)
+      for (const item of planned) console.log(`    ${item.concept} ← ${item.path}`)
+      return
+    }
+    console.log(
+      `sage-wiki 同步：${report.synced}/${report.total} 篇${report.skipped > 0 ? ` · 跳过未变化 ${report.skipped}` : ''} → ${cfg.url}${report.failed > 0 ? ` · 失败 ${report.failed}` : ''}`,
+    )
+    for (const item of report.items) {
+      if (!item.ok) console.log(`    ! ${item.concept}: ${item.error ?? '同步失败'}`)
+    }
+    if (report.failed > 0) process.exitCode = 1
   })
 
 /* --------------------------------- check -------------------------------- */

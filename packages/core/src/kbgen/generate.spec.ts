@@ -229,6 +229,9 @@ describe('kb 生成器', () => {
     expect(text).toContain('MEMORY.md')
     expect(text).toContain('临时产物')
     expect(text).toContain('.tmp/<票号或主题>/')
+    expect(text).toContain('LLM Wiki 模式（sage-wiki 知识库）')
+    expect(text).toContain('wiki_search')
+    expect(text).toContain('aidp wiki-sync')
     expect(text).toContain(AGENTS_MANUAL_BEGIN)
   })
 

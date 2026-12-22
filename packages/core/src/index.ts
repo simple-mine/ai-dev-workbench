@@ -120,6 +120,8 @@ export type {
 } from './archive/index.js'
 export { sanitizeDomainEvidence, sanitizeFlowEvidence, refHitsRange } from './analyze/evidence.js'
 export type { EvidenceDrop } from './analyze/evidence.js'
+export { collectSageWikiArticles, loadSageWikiConfig, sageWikiConcept, syncKbToSageWiki } from './sagewiki/index.js'
+export type { SageWikiArticle, SageWikiConfig, SageWikiSyncItem, SageWikiSyncOptions, SageWikiSyncReport } from './sagewiki/index.js'
 export type { DomainFact, DomainItem, FlowEndpoint, FlowFact, FlowStep } from './model/facts.js'
 
 export { checkMemoryHygiene, ensureScaffold, ensureMemoryGuard, MEMORY_ENTRY_MAX_CHARS, MEMORY_MAX_LINES, projectMemorySeed, seedProjectMemory } from './scaffold/index.js'

@@ -18,7 +18,7 @@ description: 接入项目到 aidp（kb 知识库初始化）。当用户要求�
    - 按任务书 JSON 格式写 `.aidp/units/<unitId>.json`（覆盖写）；
    - 证据纪律：**每条事实带 file/lines 证据；只依据取证文件；宁少报不错报**；
    - 无事实可提取的单元写 `{}`。
-6. **合并生成**：`aidp analyze --merge`——kb/ 与 AGENTS.md 长出，报告写入/保护数量。
+6. **合并生成**：`aidp analyze --merge`——kb/ 与 AGENTS.md 长出，报告写入/保护数量；若配置了 `SAGE_WIKI_URL`（可选 `SAGE_WIKI_TOKEN`），自动同步 sage-wiki（LLM Wiki 知识库 MCP 通道）并输出同步篇数；未配置则跳过，需要时显式 `aidp wiki-sync` 或 `--dry-run` 预览。
 7. **验收提示**：向用户列出建议抽查的 3 篇（一篇接线契约、一篇公共方法、standards.md），等用户确认或授权跳过。用户发现问题：人工修正后把该文件 `curated` 置 true。
 8. **提交与门禁**：`git add -A && git commit -m "feat: kb 初始化（aidp）"`；`git config core.hooksPath .githooks`。
 9. **回主干**：`git checkout <主干> && git merge --no-ff feat/kb-init && git branch -d feat/kb-init`。**push 留人审**，不执行。

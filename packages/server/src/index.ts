@@ -32,6 +32,8 @@ import {
   renderArchiveWorklist,
   buildArchivePrompt,
   verifyArchive,
+  loadSageWikiConfig,
+  syncKbToSageWiki,
 } from '@aidp/core'
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -278,6 +280,13 @@ export function createApp(): Hono {
         `kb 写入 ${report.written.length} 篇，保护 ${report.protected.length} 篇${report.removed.length > 0 ? `，回收 ${report.removed.length} 篇` : ''}`,
       ],
     })
+    // sage-wiki 知识库模式：服务端配置了 SAGE_WIKI_URL 时自动同步 kb 文章
+    let wikiSync: { total: number; synced: number; failed: number } | null = null
+    const sageWikiCfg = loadSageWikiConfig()
+    if (sageWikiCfg) {
+      const synced = await syncKbToSageWiki(root, sageWikiCfg)
+      wikiSync = { total: synced.total, synced: synced.synced, failed: synced.failed }
+    }
     return c.json({
       ok: true,
       valid: valid.length,
@@ -287,6 +296,7 @@ export function createApp(): Hono {
       protected: report.protected.length,
       removed: report.removed.length,
       evidenceDropped,
+      wikiSync,
     })
   })
 

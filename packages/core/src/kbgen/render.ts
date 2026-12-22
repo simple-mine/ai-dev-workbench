@@ -81,7 +81,8 @@ export function renderKbRoot(project: string, bundle: FactsBundle, probe: ProbeR
   lines.push('2. 公共方法先查 `kb/<区域>/tech/common.md`，能复用绝不新造')
   lines.push('3. 涉及外部服务的修改，先读对应 `kb/<区域>/tech/apis/<服务>/README.md`，不要翻外部平台源码')
   lines.push('4. 经验教训（避坑规则）查 `kb/<区域>/tech/lessons.md`（人工/回写维护）')
-  lines.push('5. 新增组件/公共方法/接线 → 对应 kb 条目登记 + 追加 kb/.changelog.md（或运行 aidp writeback）', '')
+  lines.push('5. 新增组件/公共方法/接线 → 对应 kb 条目登记 + 追加 kb/.changelog.md（或运行 aidp writeback）')
+  lines.push('6. 知识库模式为 LLM Wiki（sage-wiki MCP）：检索优先 `wiki_search`/`wiki_read`，回写 kb 后运行 `aidp wiki-sync` 同步 sage-wiki', '')
   lines.push('## 目录导航', '')
   lines.push('| 区域 | 知识 | 入口 |')
   lines.push('|---|---|---|')
@@ -472,6 +473,11 @@ export function renderAgentsMd(
       lines.push(`   - ${w.service} → ${rel}`)
     }
   }
+  lines.push('')
+  lines.push('## LLM Wiki 模式（sage-wiki 知识库）', '')
+  lines.push('仓库 `kb/` 是知识权威源（随代码同 commit 维护），sage-wiki 通过 MCP 提供检索、问答与知识沉淀（工具前缀 `mcp__sage-wiki__`）：')
+  lines.push('- 读：先 `wiki_search` / `wiki_read` 定位知识；跨条目综合用 `wiki_query` / `wiki_graph_query`；MCP 不可用时退回本地 `kb/`，禁止另建外部知识目录')
+  lines.push('- 写：按回写协议更新 `kb/` 后运行 `aidp wiki-sync` 同步（`analyze --merge` / `refresh` / `writeback --merge` 在配置 `SAGE_WIKI_URL`（可选 `SAGE_WIKI_TOKEN`）时自动同步）；会话经验用 `wiki_capture` / `wiki_learn` 并同步记 `MEMORY.md`')
   lines.push('')
 
   lines.push('## 交付门禁（提交前必须全绿，按项目实情自动探测）', '')

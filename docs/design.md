@@ -22,6 +22,14 @@
 
 **写保护**：无生成标记的人工文件默认保护（`--force` 可覆盖）；`curated: true` 永不覆盖；内容相同不重写；AGENTS.md 人工维护区（`aidp:manual-start/end`）再生成时原样保留。
 
+### LLM Wiki 知识库模式（sage-wiki）
+
+aidp 的 LLM Wiki = 仓库内 `kb/`（权威源，随代码 git 入库）+ sage-wiki（检索 / 问答 / 知识沉淀外部通道，经 MCP 暴露给 AI 会话）：
+
+- **同步**：`aidp wiki-sync` 逐篇 `PUT ${SAGE_WIKI_URL}/v1/articles/{concept}`（upsert 幂等）；映射：`kb/standards.md → standards`、`kb/<area>/tech/common.md → common-<area>`、`kb/<area>/tech/apis/<service>/README.md → <service>`、`kb/<area>/biz/domains|flows/*.md → 文件名`。本地缓存 `.aidp/sage-wiki-sync.json` 记 concept→内容 sha1（按服务地址隔离），未变化不重复 PUT（`--force` 强制全量）。`analyze --merge` / `refresh` / `writeback --merge` 在配置 `SAGE_WIKI_URL`（可选 `SAGE_WIKI_TOKEN`）时自动同步，单篇失败只报告、不阻断本次写盘。
+- **AGENTS 路由**：生成模板含「LLM Wiki 模式（sage-wiki 知识库）」节：读走 `wiki_search` / `wiki_read` / `wiki_query` / `wiki_graph_query`，写走 `wiki_capture` / `wiki_learn` / `wiki_write_article`，MCP 不可用回退本地 `kb/`；`kb/` 仍是权威源、回写协议不变（回写 kb 后同步 sage-wiki）。
+- **配置**：环境变量 `SAGE_WIKI_URL`、`SAGE_WIKI_TOKEN`（loopback 免鉴权可省略 token）；不配置则退化为纯本地 kb 模式。
+
 ### 多仓库工作区
 
 同一业务系统拆成多个独立 git 仓库（典型：前端仓库 + 后端仓库并排挂在业务目录下）时，知识资产仍按仓库各自独立（门禁锚定各自 git 历史），工作区根只放一份**路由 AGENTS.md**（含生成标记 `aidp:workspace-agents`，幂等更新，人工文件默认保护）：声明仓库结构、跨端开发顺序、分仓库提交纪律。会话打开工作区大目录时以它为总入口。工作区判定：目录自身非项目非仓库且一级子目录 ≥2 个项目；管理台自动分组时对"扫描根直接子项目"额外要求项目名共享业务前缀（按 `-` 分段，如 monitor-dtjk-server/web），避免项目存放区被误聚。

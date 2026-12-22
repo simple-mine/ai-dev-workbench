@@ -17,7 +17,7 @@ kb、设计文档、决策日志全部随项目 git 走；保鲜由仓库内 `.g
    - kb 条目：更新 API 面/方法签名/接口表等事实，保持文档原有结构与 frontmatter；
    - 设计文档：结构/接口/数据模型有变的，原地重写所属主题目录内 `design.md`（设计只留当前有效版，被取代旧版删除，历史在 git）；新主题目录才需在 `docs/README.md` 登记表补行；
    - 有决策（含被否方案）→ 追加 `docs/process/decisions.md`（append-only）。
-4. **变更日志**：追加 `kb/.changelog.md`（`## 日期 · 主题` + 变更要点）。
+4. **变更日志与 sage-wiki 同步**：追加 `kb/.changelog.md`（`## 日期 · 主题` + 变更要点）；若项目配置了 sage-wiki（`SAGE_WIKI_URL`），跑 `aidp wiki-sync` 把 kb 更新同步进 sage-wiki（LLM Wiki MCP 通道），再提交。
 5. **同 commit 提交**：`git add -A && git commit`（`type(scope): subject`，按 AGENTS.md Git 协议）。pre-commit 门禁会校验；确属无需沉淀的用户可 `AIDP_CHECK=warn` 放行。
 6. **汇报**：更新的文档清单、候选新知识的处置、门禁结果。
 
